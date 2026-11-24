@@ -25,6 +25,8 @@ It provides 6 integrated workbenches in the left sidebar:
 ```powershell
 culturecraft-mcp status
 culturecraft-mcp stats
+culturecraft-mcp list-venues
+culturecraft-mcp list-exhibitions
 culturecraft-mcp log-visit --venue khm --title "Sunday at the KHM" --rating 5 --notes "..." --tags paintings,bruegel
 culturecraft-mcp list-visits --tag paintings
 culturecraft-mcp rate-work --artwork art_klimt_kiss --rating 5
@@ -36,12 +38,15 @@ culturecraft-mcp grade-card --card card_art_klimt_kiss --grade 4
 culturecraft-mcp import-lens --path C:\data\in\khm-visit-log.json
 culturecraft-mcp move-pin --artwork art_klimt_kiss --x 210 --y 110 --map belvedere:upper
 culturecraft-mcp search --query klimt
+culturecraft-mcp export
 ```
 
-### MCP (both flags required)
+### MCP (both flags required) + AI workflow prompts
 ```powershell
 culturecraft-mcp mcp --automation-read-root C:\data\in --automation-write-root C:\data\out
 ```
+`prompts/list` offers `plan-museum-day`, `daily-quiz-session`, and
+`import-review` guided workflows (see `docs/TOOLS.md`).
 
 ### Import file shape
 A JSON array, or an object with one of `visits`, `entries`, `items`, `log`, `works`. Each entry accepts `title`/`artwork`/`work`/`name`, `creator`/`artist`/`composer`, `venue`, `date` (`YYYY-MM-DD`) or `day`, `rating`, `notes`/`critique`, `tags`.

@@ -138,6 +138,12 @@ pub enum CliSub {
         #[arg(long)]
         query: String,
     },
+    /// List all known venues (museums, concert halls, opera houses)
+    ListVenues,
+    /// List all exhibitions with seen-vs-total progress
+    ListExhibitions,
+    /// Export the whole ledger (venues, works, exhibitions, visits, cards) as JSON
+    Export,
 }
 
 /// Validated automation roots for one MCP server run.
@@ -357,6 +363,9 @@ fn main() {
             y,
         },
         CliSub::Search { query } => Command::SearchWorks { query },
+        CliSub::ListVenues => Command::ListVenues,
+        CliSub::ListExhibitions => Command::ListExhibitions,
+        CliSub::Export => Command::ExportLedger,
     };
 
     match cmd.dispatch(&mut engine) {
@@ -391,7 +400,7 @@ pub fn handle_mcp_request(
             "id": id,
             "result": {
                 "protocolVersion": "2026-07-28",
-                "capabilities": { "tools": { "listChanged": false } },
+                "capabilities": { "tools": { "listChanged": false }, "prompts": { "listChanged": false } },
                 "serverInfo": { "name": "culturecraft-mcp", "version": APP_VERSION }
             }
         })),
@@ -476,6 +485,9 @@ pub fn handle_mcp_request(
                 "search_works" => Ok(Command::SearchWorks {
                     query: str_arg(&args, "query"),
                 }),
+                "list_venues" => Ok(Command::ListVenues),
+                "list_exhibitions" => Ok(Command::ListExhibitions),
+                "export_ledger" => Ok(Command::ExportLedger),
                 other => Err(format!("Unknown tool '{other}'")),
             };
 
@@ -498,6 +510,35 @@ pub fn handle_mcp_request(
                     "isError": result_text.1
                 }
             }))
+        }
+        "prompts/list" => Some(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": { "prompts": mcp_prompts_schema() }
+        })),
+        "prompts/get" => {
+            let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            match mcp_prompt_text(name, &args) {
+                Ok(text) => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "messages": [
+                            { "role": "user", "content": { "type": "text", "text": text } }
+                        ]
+                    }
+                })),
+                Err(e) => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": { "code": -32602, "message": e }
+                })),
+            }
         }
         _ => Some(json!({
             "jsonrpc": "2.0",
@@ -532,8 +573,112 @@ fn mcp_tools_schema() -> Value {
         { "name": "grade_card", "description": "Record a grade 1-4 for a review card and reschedule it.", "inputSchema": { "type": "object", "properties": { "card_id": { "type": "string" }, "grade": { "type": "integer" }, "today": { "type": "integer" } }, "required": ["card_id", "grade"] } },
         { "name": "import_lenscraft_json", "description": "Import a khm-visit-log.json shaped file from inside the read root.", "inputSchema": { "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] } },
         { "name": "move_pin", "description": "Move a floor-map pin for an artwork (x/y within 0-2000, optional map id).", "inputSchema": { "type": "object", "properties": { "artwork_id": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "map_id": { "type": "string" } }, "required": ["artwork_id", "x", "y"] } },
-        { "name": "search_works", "description": "Search catalog works by title or creator.", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } }, "required": ["query"] } }
+        { "name": "search_works", "description": "Search catalog works by title or creator.", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } }, "required": ["query"] } },
+        { "name": "list_venues", "description": "List all known venues (museums, concert halls, opera houses).", "inputSchema": { "type": "object", "properties": {} } },
+        { "name": "list_exhibitions", "description": "List all exhibitions with seen-vs-total progress.", "inputSchema": { "type": "object", "properties": {} } },
+        { "name": "export_ledger", "description": "Export the whole ledger (venues, works, exhibitions, visits, review cards) as one JSON document.", "inputSchema": { "type": "object", "properties": {} } }
     ])
+}
+
+fn mcp_prompts_schema() -> Value {
+    json!([
+        {
+            "name": "plan-museum-day",
+            "description": "AI workflow: propose a museum day itinerary from venues, open checklists, and past visits.",
+            "arguments": [
+                { "name": "venue", "description": "Venue id to focus on (optional, e.g. khm).", "required": false },
+                { "name": "tags", "description": "Comma-separated interests to bias the plan (optional).", "required": false }
+            ]
+        },
+        {
+            "name": "daily-quiz-session",
+            "description": "AI workflow: run a 2-minute spaced-repetition quiz, one card at a time, grading 1-4.",
+            "arguments": [
+                { "name": "count", "description": "How many due cards to quiz (default 5).", "required": false }
+            ]
+        },
+        {
+            "name": "import-review",
+            "description": "AI workflow: import a visit-log JSON file, then summarize what arrived and what to quiz next.",
+            "arguments": [
+                { "name": "path", "description": "Path to the JSON file inside the read root.", "required": true }
+            ]
+        }
+    ])
+}
+
+/// Render a workflow prompt: a step-by-step tool-use plan the agent executes
+/// with the tools above. Keeps the human in the loop; the agent proposes,
+/// the human disposes (grades, confirms, edits).
+fn mcp_prompt_text(name: &str, args: &Value) -> Result<String, String> {
+    let arg = |key: &str| {
+        args.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    match name {
+        "plan-museum-day" => {
+            let venue = arg("venue");
+            let tags = arg("tags");
+            let focus = if venue.trim().is_empty() {
+                "Pick the venue with the most unseen checklist items (list_exhibitions), biased to past taste (list_visits, search_works).".to_string()
+            } else {
+                format!("Focus on venue '{venue}'. Verify it with list_venues first.")
+            };
+            Ok(format!(
+                "You are CultureCraft's day planner. Goal: propose ONE museum day itinerary.\n\
+                \n\
+                Steps (use the CultureCraft tools for each fact; never invent ids):\n\
+                1. {focus}\n\
+                2. Call checklist_status for that venue's exhibitions; list the unseen works (search_works for details).\n\
+                3. Call list_visits (filter by venue, and by tags '{tags}' if given) to avoid repeating recent visits.\n\
+                4. Present a short plan: morning/afternoon blocks, 5-8 works, why each fits.\n\
+                5. Ask the human to confirm. Only after confirmation, log it with log_visit (rating 0, notes 'planned').\n\
+                \n\
+                Rules: ratings are 0-5 (0 = unrated/planned). Keep venue ids stable."
+            ))
+        }
+        "daily-quiz-session" => {
+            let count = arg("count");
+            let count = if count.trim().is_empty() {
+                "5".to_string()
+            } else {
+                count
+            };
+            Ok(format!(
+                "You are CultureCraft's quiz master. Goal: a 2-minute spaced-repetition session of {count} cards.\n\
+                \n\
+                Steps:\n\
+                1. Call quiz_due with count {count}.\n\
+                2. Show the FRONT of the first due card only. Wait for the human's answer.\n\
+                3. Reveal the back, ask for a grade 1 (forgotten) to 4 (instant), then call grade_card.\n\
+                4. Repeat until the due cards are done, then summarize: grades given, cards still due.\n\
+                \n\
+                Rules: one card at a time. Never grade on the human's behalf."
+            ))
+        }
+        "import-review" => {
+            let path = arg("path");
+            if path.trim().is_empty() {
+                return Err(
+                    "Unknown prompt argument: 'path' is required for import-review".to_string(),
+                );
+            }
+            Ok(format!(
+                "You are CultureCraft's import reviewer. Goal: ingest '{path}' and report what arrived.\n\
+                \n\
+                Steps:\n\
+                1. Call import_lenscraft_json with path '{path}' (must lie inside the read root).\n\
+                2. Call list_visits to show the newly added visits; call quiz_due with count 5.\n\
+                3. Summarize: visits added, venues touched, and which new cards are due for the daily quiz.\n\
+                4. Suggest one follow-up (e.g. rate an imported work with rate_work).\n\
+                \n\
+                Rules: if the import fails, show the error verbatim and stop."
+            ))
+        }
+        other => Err(format!("Unknown prompt '{other}'")),
+    }
 }
 
 fn run_mcp_stdio(engine: &mut CultureEngine, db_path: &Path, roots: &Roots) {
@@ -630,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn mcp_initialize_and_tools_list_return_13_tools() {
+    fn mcp_initialize_and_tools_list_return_16_tools() {
         let (roots, _r, _w) = test_roots();
         let mut eng = CultureEngine::seeded(20_000);
         let db = std::env::temp_dir().join(format!("culture_mcp_{}.db", std::process::id()));
@@ -653,7 +798,7 @@ mod tests {
             .as_array()
             .map(Vec::len)
             .unwrap_or(0);
-        assert_eq!(tools, 13);
+        assert_eq!(tools, 16);
         let _ = std::fs::remove_file(&db);
     }
 
@@ -692,6 +837,108 @@ mod tests {
         )
         .unwrap_or_default();
         assert_eq!(list["result"]["isError"], false);
+        let _ = std::fs::remove_file(&db);
+    }
+
+    #[test]
+    fn mcp_list_venues_exhibitions_and_export() {
+        let (roots, _r, _w) = test_roots();
+        let mut eng = CultureEngine::seeded(20_000);
+        let db = std::env::temp_dir().join(format!("culture_mcp4_{}.db", std::process::id()));
+
+        let venues = handle_mcp_request(
+            &json!({"jsonrpc":"2.0","id":7,"method":"tools/call",
+                "params":{"name":"list_venues","arguments":{}}}),
+            &mut eng,
+            &db,
+            &roots,
+        )
+        .unwrap_or_default();
+        assert_eq!(venues["result"]["isError"], false);
+        assert!(venues["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("khm"));
+
+        let exhibitions = handle_mcp_request(
+            &json!({"jsonrpc":"2.0","id":8,"method":"tools/call",
+                "params":{"name":"list_exhibitions","arguments":{}}}),
+            &mut eng,
+            &db,
+            &roots,
+        )
+        .unwrap_or_default();
+        assert_eq!(exhibitions["result"]["isError"], false);
+        assert!(exhibitions["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("ex_winter_gallery"));
+
+        let export = handle_mcp_request(
+            &json!({"jsonrpc":"2.0","id":9,"method":"tools/call",
+                "params":{"name":"export_ledger","arguments":{}}}),
+            &mut eng,
+            &db,
+            &roots,
+        )
+        .unwrap_or_default();
+        assert_eq!(export["result"]["isError"], false);
+        let text = export["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("");
+        assert!(text.contains("venues") && text.contains("cards"));
+        let _ = std::fs::remove_file(&db);
+    }
+
+    #[test]
+    fn mcp_prompts_list_and_get_cover_three_workflows() {
+        let (roots, _r, _w) = test_roots();
+        let mut eng = CultureEngine::seeded(20_000);
+        let db = std::env::temp_dir().join(format!("culture_mcp5_{}.db", std::process::id()));
+
+        let list = handle_mcp_request(
+            &json!({"jsonrpc":"2.0","id":10,"method":"prompts/list"}),
+            &mut eng,
+            &db,
+            &roots,
+        )
+        .unwrap_or_default();
+        assert_eq!(
+            list["result"]["prompts"]
+                .as_array()
+                .map(Vec::len)
+                .unwrap_or(0),
+            3
+        );
+
+        for (id, name, arguments) in [
+            (11, "plan-museum-day", json!({"venue": "khm"})),
+            (12, "daily-quiz-session", json!({"count": "3"})),
+            (13, "import-review", json!({"path": "khm-visit-log.json"})),
+        ] {
+            let got = handle_mcp_request(
+                &json!({"jsonrpc":"2.0","id":id,"method":"prompts/get",
+                    "params":{"name":name,"arguments":arguments}}),
+                &mut eng,
+                &db,
+                &roots,
+            )
+            .unwrap_or_default();
+            let text = got["result"]["messages"][0]["content"]["text"]
+                .as_str()
+                .unwrap_or("");
+            assert!(text.contains("Steps"), "prompt {name} has no steps");
+        }
+
+        let unknown = handle_mcp_request(
+            &json!({"jsonrpc":"2.0","id":14,"method":"prompts/get",
+                "params":{"name":"nope","arguments":{}}}),
+            &mut eng,
+            &db,
+            &roots,
+        )
+        .unwrap_or_default();
+        assert_eq!(unknown["error"]["code"], -32602);
         let _ = std::fs::remove_file(&db);
     }
 

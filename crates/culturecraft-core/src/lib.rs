@@ -802,6 +802,9 @@ pub enum Command {
     SearchWorks {
         query: String,
     },
+    ListVenues,
+    ListExhibitions,
+    ExportLedger,
 }
 
 impl Command {
@@ -882,6 +885,39 @@ impl Command {
                 let works = engine.search_works(query);
                 serde_json::to_value(works).map_err(|e| CultureError::Serialization(e.to_string()))
             }
+            Self::ListVenues => serde_json::to_value(&engine.venues)
+                .map_err(|e| CultureError::Serialization(e.to_string())),
+            Self::ListExhibitions => {
+                let mut rows = Vec::new();
+                for ex in &engine.exhibitions {
+                    match engine.checklist(&ex.id) {
+                        Ok(status) => rows.push(json!({
+                            "exhibition_id": ex.id,
+                            "title": ex.title,
+                            "venue_id": ex.venue_id,
+                            "seen": status.seen,
+                            "total": status.total,
+                        })),
+                        Err(_) => rows.push(json!({
+                            "exhibition_id": ex.id,
+                            "title": ex.title,
+                            "venue_id": ex.venue_id,
+                        })),
+                    }
+                }
+                Ok(Value::Array(rows))
+            }
+            Self::ExportLedger => Ok(json!({
+                "app": "culturecraft",
+                "version": APP_VERSION,
+                "exported_today": format_day(engine.today_day),
+                "venues": engine.venues,
+                "artworks": engine.artworks,
+                "exhibitions": engine.exhibitions,
+                "items": engine.items,
+                "visits": engine.visits,
+                "cards": engine.cards,
+            })),
         }
     }
 }
@@ -941,6 +977,41 @@ mod tests {
     fn invalid_grade_is_rejected() {
         let mut eng = CultureEngine::seeded(20_000);
         assert!(eng.grade_card("card_art_klimt_kiss", 9, 20_000).is_err());
+    }
+
+    #[test]
+    fn list_exhibitions_reports_seen_progress() {
+        let mut eng = CultureEngine::seeded(20_000);
+        let val = Command::ListExhibitions
+            .dispatch(&mut eng)
+            .unwrap_or(Value::Null);
+        let rows = val.as_array().map(Vec::len).unwrap_or(0);
+        assert!(rows >= 1);
+        assert!(val
+            .as_array()
+            .map(|arr| arr.iter().all(|r| r.get("seen").is_some()))
+            .unwrap_or(false));
+    }
+
+    #[test]
+    fn export_ledger_contains_all_collections() {
+        let mut eng = CultureEngine::seeded(20_000);
+        let val = Command::ExportLedger
+            .dispatch(&mut eng)
+            .unwrap_or(Value::Null);
+        for key in [
+            "venues",
+            "artworks",
+            "exhibitions",
+            "items",
+            "visits",
+            "cards",
+        ] {
+            assert!(
+                val.get(key).and_then(Value::as_array).is_some(),
+                "missing {key}"
+            );
+        }
     }
 
     #[test]
