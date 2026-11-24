@@ -1,11 +1,12 @@
 //! CultureCraft L3 native desktop studio (`eframe` / `egui` 0.37).
 
 use crate::help_docs::{HELP_TABS_DE, HELP_TABS_EN};
+use crate::skin;
 use crate::subapps;
 use culturecraft_core::{
     default_db_path, format_day, today_day, Command, CultureEngine, ReviewCard, APP_VERSION,
 };
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 use std::path::PathBuf;
 
 const HELP_MD: &str = include_str!("../../../HELP.md");
@@ -82,6 +83,7 @@ pub struct CultureCraftApp {
     pub palette_query: String,
     pub show_shortcuts: bool,
     pub show_licenses: bool,
+    pub zoom_factor: f32,
 }
 
 impl Default for CultureCraftApp {
@@ -155,6 +157,7 @@ impl CultureCraftApp {
             palette_query: String::new(),
             show_shortcuts: false,
             show_licenses: false,
+            zoom_factor: 1.0,
         }
     }
 
@@ -184,15 +187,18 @@ impl CultureCraftApp {
             egui::Theme::Light
         };
         ctx.set_theme(theme);
+        let skin = skin::current(self.dark_mode);
         let mut style = (*ctx.style_of(theme)).clone();
-        if self.dark_mode {
-            style.visuals.override_text_color = Some(Color32::from_rgb(241, 245, 249));
-            style.visuals.panel_fill = Color32::from_rgb(15, 23, 42);
-        } else {
-            style.visuals.override_text_color = Some(Color32::from_rgb(15, 23, 42));
-            style.visuals.panel_fill = Color32::from_rgb(248, 250, 252);
-        }
+        style.visuals.override_text_color = Some(skin.ink);
+        style.visuals.panel_fill = skin.panel;
+        style.visuals.window_fill = skin.bg;
+        style.visuals.extreme_bg_color = skin.bg;
+        style.visuals.hyperlink_color = skin.accent;
+        style.visuals.selection.bg_fill = skin.accent;
+        style.visuals.selection.stroke.color = skin.accent_ink;
+        style.visuals.widgets.noninteractive.bg_fill = skin.card;
         ctx.set_style_of(theme, style);
+        ctx.set_zoom_factor(self.zoom_factor);
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -201,6 +207,18 @@ impl CultureCraftApp {
         }
         if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::K)) {
             self.show_palette = !self.show_palette;
+        }
+        let zoom_delta = ctx.input(|i| {
+            if i.modifiers.ctrl {
+                i.smooth_scroll_delta.y
+            } else {
+                0.0
+            }
+        });
+        if zoom_delta.abs() > 0.1 {
+            let step = if zoom_delta > 0.0 { 0.1 } else { -0.1 };
+            self.zoom_factor = (self.zoom_factor + step).clamp(0.75, 1.75);
+            ctx.set_zoom_factor(self.zoom_factor);
         }
     }
 
@@ -246,6 +264,22 @@ impl CultureCraftApp {
                 }
                 if ui.button("Deutsch").clicked() {
                     self.locale = AppLocale::De;
+                    ui.close();
+                }
+                ui.separator();
+                if ui.button("Zoom In (Ctrl+Wheel)").clicked() {
+                    self.zoom_factor = (self.zoom_factor + 0.1).clamp(0.75, 1.75);
+                    ui.close();
+                }
+                if ui.button("Zoom Out (Ctrl+Wheel)").clicked() {
+                    self.zoom_factor = (self.zoom_factor - 0.1).clamp(0.75, 1.75);
+                    ui.close();
+                }
+                if ui
+                    .button(format!("Reset Zoom ({:.0}%)", self.zoom_factor * 100.0))
+                    .clicked()
+                {
+                    self.zoom_factor = 1.0;
                     ui.close();
                 }
             });
@@ -408,7 +442,8 @@ impl CultureCraftApp {
                 .show(ctx, |ui| {
                     ui.label("F1: Open Help");
                     ui.label("Ctrl+K: Toggle Command Palette");
-                    ui.label("Ctrl+MouseWheel: Zoom UI (browser zoom)");
+                    ui.label("Ctrl+MouseWheel: Zoom UI (75% .. 175%)");
+                    ui.label("View menu: Zoom In / Out / Reset shows the current zoom");
                 });
         }
         if self.show_licenses {
@@ -423,8 +458,9 @@ impl CultureCraftApp {
     }
 
     pub fn render_sidebar(&mut self, ui: &mut egui::Ui) {
-        ui.heading("CultureCraft");
-        ui.label(format!("v{APP_VERSION}"));
+        let skin = skin::current(self.dark_mode);
+        ui.heading(RichText::new("CultureCraft").color(skin.accent));
+        ui.label(RichText::new(format!("v{APP_VERSION}")).color(skin.muted));
         ui.separator();
         for bench in subapps::registry() {
             egui::CollapsingHeader::new(bench.title(self.locale))
@@ -514,7 +550,12 @@ impl eframe::App for CultureCraftApp {
 impl CultureCraftApp {
     fn show_timeline(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
-        ui.heading(RichText::new(tr(locale, "Visit Timeline", "Besuchs-Chronik")).size(20.0));
+        let skin = skin::current(self.dark_mode);
+        ui.heading(
+            RichText::new(tr(locale, "Visit Timeline", "Besuchs-Chronik"))
+                .size(20.0)
+                .color(skin.accent),
+        );
         ui.horizontal(|ui| {
             ui.label(tr(locale, "Venue filter:", "Hausfilter:"));
             ui.add(egui::TextEdit::singleline(&mut self.filter_venue).hint_text("Venue filter"));
@@ -536,18 +577,25 @@ impl CultureCraftApp {
         egui::ScrollArea::vertical().show(ui, |ui| {
             for v in &visits {
                 ui.group(|ui| {
-                    ui.label(RichText::new(&v.title).strong());
-                    ui.label(format!(
-                        "{} | {} | rating {}/5 | tags: {}",
-                        v.venue_id,
-                        format_day(v.day),
-                        v.rating,
-                        v.tags.join(", ")
-                    ));
+                    ui.label(RichText::new(&v.title).strong().size(15.0));
+                    ui.label(RichText::new(skin::rating_label(v.rating)).color(skin.accent));
+                    ui.label(
+                        RichText::new(format!(
+                            "{} | {} | tags: {}",
+                            v.venue_id,
+                            format_day(v.day),
+                            v.tags.join(", ")
+                        ))
+                        .color(skin.muted),
+                    );
                     if !v.notes.is_empty() {
                         ui.label(&v.notes);
                     }
-                    ui.label(format!("id: {}", v.id));
+                    ui.label(
+                        RichText::new(format!("id: {}", v.id))
+                            .small()
+                            .color(skin.muted),
+                    );
                 });
             }
             if visits.is_empty() {
@@ -635,7 +683,12 @@ impl CultureCraftApp {
 
     fn show_collection(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
-        ui.heading(RichText::new(tr(locale, "Collection Browser", "Sammlungs-Browser")).size(20.0));
+        let skin = skin::current(self.dark_mode);
+        ui.heading(
+            RichText::new(tr(locale, "Collection Browser", "Sammlungs-Browser"))
+                .size(20.0)
+                .color(skin.accent),
+        );
         ui.horizontal(|ui| {
             ui.label(tr(
                 locale,
@@ -652,17 +705,26 @@ impl CultureCraftApp {
             .max_height(300.0)
             .show(ui, |ui| {
                 for a in &hits {
-                    ui.label(format!(
-                        "{} by {} [{}] rating {}/5 @ {} pin ({:.0}, {:.0}) id:{}",
-                        a.title,
-                        a.creator,
-                        a.kind.as_str(),
-                        a.rating,
-                        a.map_id,
-                        a.pin_x,
-                        a.pin_y,
-                        a.id
-                    ));
+                    ui.group(|ui| {
+                        ui.label(RichText::new(&a.title).strong().size(15.0));
+                        ui.label(
+                            RichText::new(format!(
+                                "{} by {} [{}]",
+                                skin::rating_label(a.rating),
+                                a.creator,
+                                a.kind.as_str()
+                            ))
+                            .color(skin.accent),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "@ {} pin ({:.0}, {:.0}) id:{}",
+                                a.map_id, a.pin_x, a.pin_y, a.id
+                            ))
+                            .small()
+                            .color(skin.muted),
+                        );
+                    });
                 }
                 if hits.is_empty() {
                     ui.label(tr(locale, "No works found.", "Keine Werke gefunden."));
@@ -733,13 +795,15 @@ impl CultureCraftApp {
 
     fn show_checklists(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
+        let skin = skin::current(self.dark_mode);
         ui.heading(
             RichText::new(tr(
                 locale,
                 "Exhibition Checklists",
                 "Ausstellungs-Checklisten",
             ))
-            .size(20.0),
+            .size(20.0)
+            .color(skin.accent),
         );
         let exhibitions = self.engine.exhibitions.clone();
         ui.horizontal(|ui| {
@@ -816,8 +880,11 @@ impl CultureCraftApp {
 
     fn show_quiz(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
+        let skin = skin::current(self.dark_mode);
         ui.heading(
-            RichText::new(tr(locale, "2-Minute Daily Quiz", "2-Minuten-Tagesquiz")).size(20.0),
+            RichText::new(tr(locale, "2-Minute Daily Quiz", "2-Minuten-Tagesquiz"))
+                .size(20.0)
+                .color(skin.accent),
         );
         ui.horizontal(|ui| {
             ui.label(tr(locale, "Cards:", "Karten:"));
@@ -844,15 +911,19 @@ impl CultureCraftApp {
         let mut graded: Option<(String, u8)> = None;
         for card in &cards {
             ui.group(|ui| {
-                ui.label(RichText::new(&card.front).strong());
+                ui.label(RichText::new(&card.front).strong().size(15.0));
                 if self.quiz_reveal {
-                    ui.label(format!("Answer: {}", card.back));
+                    ui.label(RichText::new(format!("Answer: {}", card.back)).color(skin.good));
                 }
-                ui.label(format!(
-                    "due {} | stability {:.1}",
-                    format_day(card.due_day),
-                    card.stability
-                ));
+                ui.label(
+                    RichText::new(format!(
+                        "due {} | stability {:.1}",
+                        format_day(card.due_day),
+                        card.stability
+                    ))
+                    .small()
+                    .color(skin.muted),
+                );
                 ui.horizontal(|ui| {
                     for grade in [1u8, 2, 3, 4] {
                         if ui.button(format!("{grade}")).clicked() {
@@ -881,17 +952,25 @@ impl CultureCraftApp {
             }
             if self.subpage == 1 {
                 let due = self.engine.quiz_due(100, self.engine.today_day).len();
-                ui.label(format!(
-                    "due now: {due} / total cards: {}",
-                    self.engine.cards.len()
-                ));
+                ui.label(
+                    RichText::new(format!(
+                        "due now: {due} / total cards: {}",
+                        self.engine.cards.len()
+                    ))
+                    .color(if due > 0 { skin.warn } else { skin.good }),
+                );
             }
         });
     }
 
     fn show_notes(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
-        ui.heading(RichText::new(tr(locale, "Critique Notes", "Kritik-Notizen")).size(20.0));
+        let skin = skin::current(self.dark_mode);
+        ui.heading(
+            RichText::new(tr(locale, "Critique Notes", "Kritik-Notizen"))
+                .size(20.0)
+                .color(skin.accent),
+        );
         ui.horizontal(|ui| {
             ui.label(tr(locale, "Visit id:", "Besuchs-Id:"));
             ui.add(egui::TextEdit::singleline(&mut self.note_visit).hint_text("Visit id"));
@@ -946,7 +1025,12 @@ impl CultureCraftApp {
 
     fn show_chat(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
-        ui.heading(RichText::new(tr(locale, "Assistant", "Assistent")).size(20.0));
+        let skin = skin::current(self.dark_mode);
+        ui.heading(
+            RichText::new(tr(locale, "Assistant", "Assistent"))
+                .size(20.0)
+                .color(skin.accent),
+        );
         // Local-first assistant chat. There is no remote LlmConfig wired up yet:
         // the dock reports it explicitly instead of pretending otherwise.
         ui.label("no model selected -- connect an MCP client or local Ollama endpoint to draft visit notes from natural language.");
@@ -956,8 +1040,10 @@ impl CultureCraftApp {
             .max_height(320.0)
             .show(ui, |ui| {
                 for (who, msg) in &self.chat_history.clone() {
-                    ui.label(RichText::new(format!("{who}:")).strong());
-                    ui.label(msg);
+                    ui.group(|ui| {
+                        ui.label(RichText::new(who).strong().color(skin.accent));
+                        ui.label(msg);
+                    });
                 }
             });
         ui.horizontal(|ui| {
@@ -983,7 +1069,12 @@ impl CultureCraftApp {
 
     fn show_help(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
-        ui.heading(RichText::new(tr(locale, "Help", "Hilfe")).size(20.0));
+        let skin = skin::current(self.dark_mode);
+        ui.heading(
+            RichText::new(tr(locale, "Help", "Hilfe"))
+                .size(20.0)
+                .color(skin.accent),
+        );
         let tabs = match locale {
             AppLocale::En => HELP_TABS_EN,
             AppLocale::De => HELP_TABS_DE,

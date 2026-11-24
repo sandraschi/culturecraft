@@ -3,6 +3,7 @@
 
 mod app;
 mod help_docs;
+mod skin;
 mod subapps;
 
 use app::CultureCraftApp;
