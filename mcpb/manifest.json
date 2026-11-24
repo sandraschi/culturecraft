@@ -1,0 +1,19 @@
+{
+  "manifest_version": "0.2",
+  "name": "culturecraft",
+  "version": "0.1.0",
+  "description": "Personal museum, opera, exhibition, and reading grand ledger for Vienna with visit ratings, checklists, floor-map pins, and a spaced-repetition daily quiz",
+  "author": {
+    "name": "Sandra Schipal",
+    "url": "https://github.com/sandraschi/culturecraft"
+  },
+  "license": "MIT OR Apache-2.0",
+  "server": {
+    "type": "binary",
+    "entry_point": "culturecraft-mcp.exe",
+    "mcp_config": {
+      "command": "${__dirname}/culturecraft-mcp.exe",
+      "args": ["--mcp"]
+    }
+  }
+}

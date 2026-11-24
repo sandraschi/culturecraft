@@ -1,0 +1,817 @@
+//! CultureCraft L3 native desktop studio (`eframe` / `egui` 0.37).
+
+use crate::help_docs::{HELP_TABS_DE, HELP_TABS_EN};
+use crate::subapps;
+use culturecraft_core::{
+    default_db_path, format_day, today_day, Command, CultureEngine, ReviewCard, APP_VERSION,
+};
+use eframe::egui::{self, RichText};
+use std::path::PathBuf;
+
+const HELP_MD: &str = include_str!("../../../HELP.md");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppLocale {
+    En,
+    De,
+}
+
+impl AppLocale {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::De => "Deutsch",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Timeline,
+    Collection,
+    Checklists,
+    Quiz,
+    Notes,
+    Chat,
+    Help,
+}
+
+pub struct CultureCraftApp {
+    pub engine: CultureEngine,
+    pub db_path: PathBuf,
+    pub page: Page,
+    pub subpage: usize,
+    pub locale: AppLocale,
+    pub dark_mode: bool,
+    pub status_line: String,
+    // Timeline
+    pub visit_venue: String,
+    pub visit_title: String,
+    pub visit_rating: i32,
+    pub visit_notes: String,
+    pub visit_tags: String,
+    pub visit_day: String,
+    pub filter_venue: String,
+    pub filter_tag: String,
+    // Collection
+    pub search_query: String,
+    pub rate_artwork: String,
+    pub rate_value: i32,
+    pub pin_artwork: String,
+    pub pin_map: String,
+    pub pin_x: String,
+    pub pin_y: String,
+    // Checklists
+    pub checklist_exhibition: String,
+    // Quiz
+    pub quiz_count: usize,
+    pub quiz_cards: Vec<ReviewCard>,
+    pub quiz_reveal: bool,
+    // Notes / import
+    pub note_visit: String,
+    pub note_text: String,
+    pub import_path: String,
+    pub import_result: String,
+    // Assistant
+    pub chat_input: String,
+    pub chat_history: Vec<(String, String)>,
+    pub help_tab: usize,
+    pub show_about: bool,
+}
+
+impl Default for CultureCraftApp {
+    fn default() -> Self {
+        Self::with_db_path(default_db_path())
+    }
+}
+
+fn tr<'a>(locale: AppLocale, en: &'a str, de: &'a str) -> &'a str {
+    match locale {
+        AppLocale::En => en,
+        AppLocale::De => de,
+    }
+}
+
+impl CultureCraftApp {
+    pub fn with_db_path(db_path: PathBuf) -> Self {
+        let engine = CultureEngine::open_or_seed(&db_path)
+            .unwrap_or_else(|_| CultureEngine::seeded(today_day()));
+        let first_exhibition = engine
+            .exhibitions
+            .first()
+            .map_or_else(|| "ex_winter_gallery".to_string(), |e| e.id.clone());
+        let first_visit = engine
+            .visits
+            .first()
+            .map_or_else(String::new, |v| v.id.clone());
+        let first_art = engine
+            .artworks
+            .first()
+            .map_or_else(String::new, |a| a.id.clone());
+        Self {
+            engine,
+            db_path,
+            page: Page::Timeline,
+            subpage: 0,
+            locale: AppLocale::En,
+            dark_mode: true,
+            status_line: format!("CultureCraft v{APP_VERSION} ready"),
+            visit_venue: "khm".into(),
+            visit_title: String::new(),
+            visit_rating: 5,
+            visit_notes: String::new(),
+            visit_tags: String::new(),
+            visit_day: String::new(),
+            filter_venue: String::new(),
+            filter_tag: String::new(),
+            search_query: "klimt".into(),
+            rate_artwork: first_art.clone(),
+            rate_value: 5,
+            pin_artwork: first_art,
+            pin_map: String::new(),
+            pin_x: "200".into(),
+            pin_y: "120".into(),
+            checklist_exhibition: first_exhibition,
+            quiz_count: 5,
+            quiz_cards: Vec::new(),
+            quiz_reveal: false,
+            note_visit: first_visit,
+            note_text: String::new(),
+            import_path: String::new(),
+            import_result: String::new(),
+            chat_input: String::new(),
+            chat_history: vec![(
+                "CultureCraft".into(),
+                "Log visits, track checklists, and quiz yourself on your own collection.".into(),
+            )],
+            help_tab: 0,
+            show_about: false,
+        }
+    }
+
+    pub fn goto(&mut self, page: Page, sub: usize) {
+        self.page = page;
+        self.subpage = sub;
+    }
+
+    pub fn run(&mut self, cmd: Command) {
+        match cmd.dispatch(&mut self.engine) {
+            Ok(val) => {
+                let _ = self.engine.save_db(&self.db_path);
+                let summary = val.to_string();
+                let short: String = summary.chars().take(120).collect();
+                self.status_line = format!("ok: {short}");
+            }
+            Err(e) => {
+                self.status_line = format!("error: {e}");
+            }
+        }
+    }
+
+    pub fn apply_theme(&self, ctx: &egui::Context) {
+        ctx.set_theme(if self.dark_mode {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        });
+    }
+
+    pub fn render_sidebar(&mut self, ui: &mut egui::Ui) {
+        ui.heading("CultureCraft");
+        ui.label(format!("v{APP_VERSION}"));
+        ui.separator();
+        for bench in subapps::registry() {
+            egui::CollapsingHeader::new(bench.title(self.locale))
+                .id_salt(bench.id())
+                .show(ui, |ui| {
+                    for sub in bench.subpages() {
+                        let selected = self.page == sub.page && self.subpage == sub.sub;
+                        if ui
+                            .selectable_label(selected, sub.label(self.locale))
+                            .clicked()
+                        {
+                            self.goto(sub.page, sub.sub);
+                        }
+                    }
+                });
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            if ui.button(AppLocale::En.label()).clicked() {
+                self.locale = AppLocale::En;
+            }
+            if ui.button(AppLocale::De.label()).clicked() {
+                self.locale = AppLocale::De;
+            }
+        });
+        if ui
+            .button(tr(self.locale, "Toggle light/dark", "Hell/dunkel wechseln"))
+            .clicked()
+        {
+            self.dark_mode = !self.dark_mode;
+        }
+        if ui.button(tr(self.locale, "About", "Ueber")).clicked() {
+            self.show_about = true;
+        }
+    }
+
+    pub fn render_page(&mut self, ui: &mut egui::Ui) {
+        match self.page {
+            Page::Timeline => self.show_timeline(ui),
+            Page::Collection => self.show_collection(ui),
+            Page::Checklists => self.show_checklists(ui),
+            Page::Quiz => self.show_quiz(ui),
+            Page::Notes => self.show_notes(ui),
+            Page::Chat => self.show_chat(ui),
+            Page::Help => self.show_help(ui),
+        }
+    }
+}
+
+impl eframe::App for CultureCraftApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.apply_theme(&ctx);
+
+        egui::Panel::top("culturecraft_top_menu").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr(
+                    self.locale,
+                    "Personal museum ledger for Vienna",
+                    "Persoenliches Museums-Journal fuer Wien",
+                ));
+            });
+        });
+        egui::Panel::bottom("culturecraft_status_bar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(&self.status_line);
+            });
+        });
+        egui::Panel::left("culturecraft_sidebar")
+            .default_size(225.0)
+            .show(ui, |ui| {
+                self.render_sidebar(ui);
+            });
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.render_page(ui);
+        });
+
+        if self.show_about {
+            egui::Window::new("About CultureCraft").show(&ctx, |ui| {
+                ui.label(format!("CultureCraft v{APP_VERSION}"));
+                ui.label("Personal museum, opera, exhibition, and reading ledger for Vienna.");
+                ui.label("License: MIT OR Apache-2.0");
+                if ui.button("Close").clicked() {
+                    self.show_about = false;
+                }
+            });
+        }
+    }
+}
+
+impl CultureCraftApp {
+    fn show_timeline(&mut self, ui: &mut egui::Ui) {
+        let locale = self.locale;
+        ui.heading(RichText::new(tr(locale, "Visit Timeline", "Besuchs-Chronik")).size(20.0));
+        ui.horizontal(|ui| {
+            ui.label(tr(locale, "Venue filter:", "Hausfilter:"));
+            ui.add(egui::TextEdit::singleline(&mut self.filter_venue).hint_text("Venue filter"));
+            ui.label(tr(locale, "Tag filter:", "Tagfilter:"));
+            ui.add(egui::TextEdit::singleline(&mut self.filter_tag).hint_text("Tag filter"));
+        });
+        ui.separator();
+        let venue = if self.filter_venue.trim().is_empty() {
+            None
+        } else {
+            Some(self.filter_venue.trim().to_string())
+        };
+        let tag = if self.filter_tag.trim().is_empty() {
+            None
+        } else {
+            Some(self.filter_tag.trim().to_string())
+        };
+        let visits = self.engine.list_visits(venue.as_deref(), tag.as_deref());
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for v in &visits {
+                ui.group(|ui| {
+                    ui.label(RichText::new(&v.title).strong());
+                    ui.label(format!(
+                        "{} | {} | rating {}/5 | tags: {}",
+                        v.venue_id,
+                        format_day(v.day),
+                        v.rating,
+                        v.tags.join(", ")
+                    ));
+                    if !v.notes.is_empty() {
+                        ui.label(&v.notes);
+                    }
+                    ui.label(format!("id: {}", v.id));
+                });
+            }
+            if visits.is_empty() {
+                ui.label(tr(
+                    locale,
+                    "No visits match the filters.",
+                    "Keine Besuche fuer diese Filter.",
+                ));
+            }
+        });
+        if self.subpage == 1 {
+            ui.separator();
+            ui.heading(tr(locale, "Log a Visit", "Besuch eintragen"));
+            ui.horizontal(|ui| {
+                ui.label(tr(locale, "Venue id:", "Haus-Id:"));
+                ui.add(egui::TextEdit::singleline(&mut self.visit_venue).hint_text("Venue id"));
+                ui.label(tr(
+                    locale,
+                    "Day (YYYY-MM-DD, empty = today):",
+                    "Tag (JJJJ-MM-TT, leer = heute):",
+                ));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.visit_day)
+                        .hint_text("Day YYYY-MM-DD, empty is today"),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label(tr(locale, "Title:", "Titel:"));
+                ui.add(egui::TextEdit::singleline(&mut self.visit_title).hint_text("Visit title"));
+            });
+            ui.horizontal(|ui| {
+                ui.label(tr(locale, "Rating 0-5:", "Wertung 0-5:"));
+                ui.add(egui::Slider::new(&mut self.visit_rating, 0..=5).text("Rating 0-5"));
+                ui.label(tr(
+                    locale,
+                    "Tags (comma separated):",
+                    "Tags (Komma-getrennt):",
+                ));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.visit_tags)
+                        .hint_text("Tags, comma separated"),
+                );
+            });
+            ui.label(tr(locale, "Notes:", "Notizen:"));
+            ui.add(egui::TextEdit::multiline(&mut self.visit_notes).hint_text("Visit notes"));
+            if ui
+                .button(tr(locale, "Save visit", "Besuch speichern"))
+                .clicked()
+            {
+                let day_text = self.visit_day.trim().to_string();
+                let day = if day_text.is_empty() {
+                    None
+                } else {
+                    match culturecraft_core::parse_day(&day_text) {
+                        Ok(d) => Some(d),
+                        Err(e) => {
+                            self.status_line = format!("error: {e}");
+                            None
+                        }
+                    }
+                };
+                let date_ok = day_text.is_empty() || day.is_some();
+                if date_ok {
+                    let tags: Vec<String> = self
+                        .visit_tags
+                        .split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    let cmd = Command::LogVisit {
+                        venue_id: self.visit_venue.trim().to_string(),
+                        day,
+                        title: self.visit_title.trim().to_string(),
+                        rating: self.visit_rating,
+                        notes: self.visit_notes.trim().to_string(),
+                        tags,
+                    };
+                    self.run(cmd);
+                    self.visit_title.clear();
+                    self.visit_notes.clear();
+                }
+            }
+        }
+    }
+
+    fn show_collection(&mut self, ui: &mut egui::Ui) {
+        let locale = self.locale;
+        ui.heading(RichText::new(tr(locale, "Collection Browser", "Sammlungs-Browser")).size(20.0));
+        ui.horizontal(|ui| {
+            ui.label(tr(
+                locale,
+                "Search title or creator:",
+                "Titel oder Urheber suchen:",
+            ));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search_query)
+                    .hint_text("Search title or creator"),
+            );
+        });
+        let hits = self.engine.search_works(&self.search_query.clone());
+        egui::ScrollArea::vertical()
+            .max_height(300.0)
+            .show(ui, |ui| {
+                for a in &hits {
+                    ui.label(format!(
+                        "{} by {} [{}] rating {}/5 @ {} pin ({:.0}, {:.0}) id:{}",
+                        a.title,
+                        a.creator,
+                        a.kind.as_str(),
+                        a.rating,
+                        a.map_id,
+                        a.pin_x,
+                        a.pin_y,
+                        a.id
+                    ));
+                }
+                if hits.is_empty() {
+                    ui.label(tr(locale, "No works found.", "Keine Werke gefunden."));
+                }
+            });
+        ui.separator();
+        ui.heading(tr(locale, "Rate a Work", "Werk bewerten"));
+        ui.horizontal(|ui| {
+            ui.label(tr(locale, "Artwork id:", "Werk-Id:"));
+            ui.add(egui::TextEdit::singleline(&mut self.rate_artwork).hint_text("Artwork id"));
+            ui.add(egui::Slider::new(&mut self.rate_value, 0..=5).text("Rating 0-5"));
+            if ui.button(tr(locale, "Rate", "Bewerten")).clicked() {
+                let cmd = Command::RateWork {
+                    artwork_id: self.rate_artwork.trim().to_string(),
+                    rating: self.rate_value,
+                };
+                self.run(cmd);
+            }
+        });
+        if self.subpage == 1 {
+            ui.separator();
+            ui.heading(tr(locale, "Floor-Map Pins", "Saalplan-Pins"));
+            ui.label(tr(
+                locale,
+                "Pin moves are commands, so a future canvas drag view will call the same MovePin path.",
+                "Pin-Verschiebungen sind Kommandos, damit eine spaetere Canvas-Ansicht denselben Pfad nutzt.",
+            ));
+            ui.horizontal(|ui| {
+                ui.label(tr(locale, "Artwork id:", "Werk-Id:"));
+                ui.add(egui::TextEdit::singleline(&mut self.pin_artwork).hint_text("Artwork id"));
+                ui.label(tr(locale, "Map id (optional):", "Plan-Id (optional):"));
+                ui.add(egui::TextEdit::singleline(&mut self.pin_map).hint_text("Map id, optional"));
+            });
+            ui.horizontal(|ui| {
+                ui.label("x:");
+                ui.add(egui::TextEdit::singleline(&mut self.pin_x).hint_text("Pin x coordinate"));
+                ui.label("y:");
+                ui.add(egui::TextEdit::singleline(&mut self.pin_y).hint_text("Pin y coordinate"));
+                if ui
+                    .button(tr(locale, "Move pin", "Pin verschieben"))
+                    .clicked()
+                {
+                    let parsed_x = self.pin_x.trim().parse::<f32>();
+                    let parsed_y = self.pin_y.trim().parse::<f32>();
+                    match (parsed_x, parsed_y) {
+                        (Ok(x), Ok(y)) => {
+                            let map = if self.pin_map.trim().is_empty() {
+                                None
+                            } else {
+                                Some(self.pin_map.trim().to_string())
+                            };
+                            let cmd = Command::MovePin {
+                                artwork_id: self.pin_artwork.trim().to_string(),
+                                map_id: map,
+                                x,
+                                y,
+                            };
+                            self.run(cmd);
+                        }
+                        _ => {
+                            self.status_line = "error: x and y must be numbers".to_string();
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    fn show_checklists(&mut self, ui: &mut egui::Ui) {
+        let locale = self.locale;
+        ui.heading(
+            RichText::new(tr(
+                locale,
+                "Exhibition Checklists",
+                "Ausstellungs-Checklisten",
+            ))
+            .size(20.0),
+        );
+        let exhibitions = self.engine.exhibitions.clone();
+        ui.horizontal(|ui| {
+            ui.label(tr(locale, "Exhibition:", "Ausstellung:"));
+            for ex in &exhibitions {
+                if ui
+                    .selectable_label(self.checklist_exhibition == ex.id, &ex.title)
+                    .clicked()
+                {
+                    self.checklist_exhibition = ex.id.clone();
+                }
+            }
+        });
+        ui.separator();
+        let current = self.checklist_exhibition.clone();
+        let status = self.engine.checklist(&current);
+        match status {
+            Ok(found) => {
+                ui.label(format!(
+                    "{}: {}/{} seen",
+                    found.exhibition_title, found.seen, found.total
+                ));
+                let bar = if found.total == 0 {
+                    0.0
+                } else {
+                    found.seen as f32 / found.total as f32
+                };
+                ui.add(egui::ProgressBar::new(bar).show_percentage());
+                let rows: Vec<(String, String, bool, String)> = self
+                    .engine
+                    .items
+                    .iter()
+                    .filter(|i| i.exhibition_id == current)
+                    .map(|i| {
+                        let title = self
+                            .engine
+                            .artworks
+                            .iter()
+                            .find(|a| a.id == i.artwork_id)
+                            .map_or_else(
+                                || i.artwork_id.clone(),
+                                |a| format!("{} by {}", a.title, a.creator),
+                            );
+                        (i.exhibition_id.clone(), i.artwork_id.clone(), i.seen, title)
+                    })
+                    .collect();
+                let mut toggles: Vec<(String, String, bool)> = Vec::new();
+                for (ex_id, art_id, seen, title) in rows {
+                    let mut checked = seen;
+                    if ui.checkbox(&mut checked, title).changed() {
+                        toggles.push((ex_id, art_id, checked));
+                    }
+                }
+                for (ex_id, art_id, seen) in toggles {
+                    self.run(Command::MarkSeen {
+                        exhibition_id: ex_id,
+                        artwork_id: art_id,
+                        seen,
+                    });
+                }
+                if self.subpage == 1 {
+                    ui.separator();
+                    ui.label(tr(locale, "Still to see:", "Noch zu sehen:"));
+                    for r in &found.remaining {
+                        ui.label(format!("- {r}"));
+                    }
+                }
+            }
+            Err(e) => {
+                ui.label(format!("error: {e}"));
+            }
+        }
+    }
+
+    fn show_quiz(&mut self, ui: &mut egui::Ui) {
+        let locale = self.locale;
+        ui.heading(
+            RichText::new(tr(locale, "2-Minute Daily Quiz", "2-Minuten-Tagesquiz")).size(20.0),
+        );
+        ui.horizontal(|ui| {
+            ui.label(tr(locale, "Cards:", "Karten:"));
+            ui.add(egui::Slider::new(&mut self.quiz_count, 1..=20).text("Cards"));
+            if ui
+                .button(tr(locale, "Deal due cards", "Faellige Karten geben"))
+                .clicked()
+            {
+                let count = self.quiz_count;
+                self.run(Command::QuizDue { count, today: None });
+                self.quiz_cards = self.engine.quiz_due(count, self.engine.today_day);
+                self.quiz_reveal = false;
+            }
+        });
+        ui.separator();
+        if self.quiz_cards.is_empty() {
+            ui.label(tr(
+                locale,
+                "No cards dealt yet. Press the button above; only due cards appear.",
+                "Noch keine Karten. Nur faellige Karten erscheinen.",
+            ));
+        }
+        let cards = self.quiz_cards.clone();
+        let mut graded: Option<(String, u8)> = None;
+        for card in &cards {
+            ui.group(|ui| {
+                ui.label(RichText::new(&card.front).strong());
+                if self.quiz_reveal {
+                    ui.label(format!("Answer: {}", card.back));
+                }
+                ui.label(format!(
+                    "due {} | stability {:.1}",
+                    format_day(card.due_day),
+                    card.stability
+                ));
+                ui.horizontal(|ui| {
+                    for grade in [1u8, 2, 3, 4] {
+                        if ui.button(format!("{grade}")).clicked() {
+                            graded = Some((card.id.clone(), grade));
+                        }
+                    }
+                });
+            });
+        }
+        if let Some((id, grade)) = graded {
+            self.run(Command::GradeCard {
+                card_id: id,
+                grade,
+                today: None,
+            });
+            let count = self.quiz_count;
+            self.quiz_cards = self.engine.quiz_due(count, self.engine.today_day);
+            self.quiz_reveal = false;
+        }
+        ui.horizontal(|ui| {
+            if ui
+                .button(tr(locale, "Reveal answers", "Antworten zeigen"))
+                .clicked()
+            {
+                self.quiz_reveal = true;
+            }
+            if self.subpage == 1 {
+                let due = self.engine.quiz_due(100, self.engine.today_day).len();
+                ui.label(format!(
+                    "due now: {due} / total cards: {}",
+                    self.engine.cards.len()
+                ));
+            }
+        });
+    }
+
+    fn show_notes(&mut self, ui: &mut egui::Ui) {
+        let locale = self.locale;
+        ui.heading(RichText::new(tr(locale, "Critique Notes", "Kritik-Notizen")).size(20.0));
+        ui.horizontal(|ui| {
+            ui.label(tr(locale, "Visit id:", "Besuchs-Id:"));
+            ui.add(egui::TextEdit::singleline(&mut self.note_visit).hint_text("Visit id"));
+        });
+        ui.add(egui::TextEdit::multiline(&mut self.note_text).hint_text("Critique note"));
+        if ui
+            .button(tr(locale, "Append note", "Notiz anhaengen"))
+            .clicked()
+        {
+            let cmd = Command::AddNote {
+                visit_id: self.note_visit.trim().to_string(),
+                text: self.note_text.trim().to_string(),
+            };
+            self.run(cmd);
+            self.note_text.clear();
+        }
+        if self.subpage == 1 {
+            ui.separator();
+            ui.heading(tr(
+                locale,
+                "Import Visit Log",
+                "Besuchsprotokoll importieren",
+            ));
+            ui.horizontal(|ui| {
+                ui.label(tr(locale, "JSON file path:", "JSON-Dateipfad:"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.import_path).hint_text("JSON file path"),
+                );
+                if ui.button(tr(locale, "Import", "Importieren")).clicked() {
+                    match std::fs::read_to_string(self.import_path.trim()) {
+                        Ok(raw) => {
+                            self.run(Command::ImportLensJson { json: raw });
+                            self.import_result = self.status_line.clone();
+                        }
+                        Err(e) => {
+                            self.status_line = format!("error: cannot read file: {e}");
+                            self.import_result = self.status_line.clone();
+                        }
+                    }
+                }
+            });
+            if !self.import_result.is_empty() {
+                ui.label(&self.import_result);
+            }
+            ui.label(tr(
+                locale,
+                "Accepted shape: a JSON array, or an object with visits/entries/items/log/works. Fields: title, artist/creator/composer, venue, date YYYY-MM-DD, rating, notes, tags.",
+                "Format: JSON-Liste oder Objekt mit visits/entries/items/log/works. Felder: title, artist/creator/composer, venue, date JJJJ-MM-TT, rating, notes, tags.",
+            ));
+        }
+    }
+
+    fn show_chat(&mut self, ui: &mut egui::Ui) {
+        let locale = self.locale;
+        ui.heading(RichText::new(tr(locale, "Assistant", "Assistent")).size(20.0));
+        egui::ScrollArea::vertical()
+            .max_height(320.0)
+            .show(ui, |ui| {
+                for (who, msg) in &self.chat_history.clone() {
+                    ui.label(RichText::new(format!("{who}:")).strong());
+                    ui.label(msg);
+                }
+            });
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.chat_input).hint_text("Ask about your visits and collection"));
+            if ui.button(tr(locale, "Send", "Senden")).clicked() && !self.chat_input.trim().is_empty()
+            {
+                let q = self.chat_input.trim().to_string();
+                self.chat_input.clear();
+                let hits = self.engine.search_works(&q).len();
+                let due = self.engine.quiz_due(100, self.engine.today_day).len();
+                self.chat_history.push(("You".into(), q.clone()));
+                self.chat_history.push((
+                    "CultureCraft".into(),
+                    format!(
+                        "Catalog holds {} works, {} visits; '{q}' matches {hits} work(s); {due} quiz card(s) due.",
+                        self.engine.artworks.len(),
+                        self.engine.visits.len()
+                    ),
+                ));
+            }
+        });
+    }
+
+    fn show_help(&mut self, ui: &mut egui::Ui) {
+        let locale = self.locale;
+        ui.heading(RichText::new(tr(locale, "Help", "Hilfe")).size(20.0));
+        let tabs = match locale {
+            AppLocale::En => HELP_TABS_EN,
+            AppLocale::De => HELP_TABS_DE,
+        };
+        ui.horizontal(|ui| {
+            for (idx, (title, _)) in tabs.iter().enumerate() {
+                if ui.selectable_label(self.help_tab == idx, *title).clicked() {
+                    self.help_tab = idx;
+                }
+            }
+        });
+        ui.separator();
+        if let Some((_, body)) = tabs.get(self.help_tab) {
+            ui.label(*body);
+        }
+        ui.separator();
+        ui.collapsing("HELP.md", |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(240.0)
+                .show(ui, |ui| {
+                    ui.label(HELP_MD);
+                });
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::Harness;
+
+    fn temp_app() -> CultureCraftApp {
+        let mut p = std::env::temp_dir();
+        p.push(format!("culturecraft_app_test_{}.db", std::process::id()));
+        CultureCraftApp::with_db_path(p)
+    }
+
+    #[test]
+    fn subapp_registry_exposes_all_six_workbenches() {
+        let reg = subapps::registry();
+        assert_eq!(reg.len(), 6);
+        let total_subpages: usize = reg.iter().map(|w| w.subpages().len()).sum();
+        assert_eq!(total_subpages, 12);
+    }
+
+    #[test]
+    fn headless_egui_kittest_renders_all_twelve_workbench_subpages() {
+        let mut app = temp_app();
+        for wb in subapps::registry() {
+            for sp in wb.subpages() {
+                app.goto(sp.page, sp.sub);
+                let mut harness = Harness::new_ui(|ui| {
+                    app.render_sidebar(ui);
+                    app.render_page(ui);
+                });
+                harness.run();
+            }
+        }
+        let _ = std::fs::remove_file(&app.db_path);
+    }
+
+    #[test]
+    fn headless_egui_kittest_renders_all_help_tabs_and_both_themes() {
+        let mut app = temp_app();
+        app.goto(Page::Help, 0);
+        for tab in 0..HELP_TABS_EN.len() {
+            app.help_tab = tab;
+            app.dark_mode = !app.dark_mode;
+            let mut harness = Harness::new_ui(|ui| {
+                let ctx = ui.ctx().clone();
+                app.apply_theme(&ctx);
+                app.render_page(ui);
+            });
+            harness.run();
+        }
+        let _ = std::fs::remove_file(&app.db_path);
+    }
+}
