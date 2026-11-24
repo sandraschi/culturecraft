@@ -5,10 +5,11 @@ use crate::subapps;
 use culturecraft_core::{
     default_db_path, format_day, today_day, Command, CultureEngine, ReviewCard, APP_VERSION,
 };
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, Color32, RichText};
 use std::path::PathBuf;
 
 const HELP_MD: &str = include_str!("../../../HELP.md");
+const ATTRIBUTION_MD: &str = include_str!("../../../ATTRIBUTION.md");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppLocale {
@@ -77,6 +78,10 @@ pub struct CultureCraftApp {
     pub chat_history: Vec<(String, String)>,
     pub help_tab: usize,
     pub show_about: bool,
+    pub show_palette: bool,
+    pub palette_query: String,
+    pub show_shortcuts: bool,
+    pub show_licenses: bool,
 }
 
 impl Default for CultureCraftApp {
@@ -146,6 +151,10 @@ impl CultureCraftApp {
             )],
             help_tab: 0,
             show_about: false,
+            show_palette: false,
+            palette_query: String::new(),
+            show_shortcuts: false,
+            show_licenses: false,
         }
     }
 
@@ -169,11 +178,248 @@ impl CultureCraftApp {
     }
 
     pub fn apply_theme(&self, ctx: &egui::Context) {
-        ctx.set_theme(if self.dark_mode {
+        let theme = if self.dark_mode {
             egui::Theme::Dark
         } else {
             egui::Theme::Light
+        };
+        ctx.set_theme(theme);
+        let mut style = (*ctx.style_of(theme)).clone();
+        if self.dark_mode {
+            style.visuals.override_text_color = Some(Color32::from_rgb(241, 245, 249));
+            style.visuals.panel_fill = Color32::from_rgb(15, 23, 42);
+        } else {
+            style.visuals.override_text_color = Some(Color32::from_rgb(15, 23, 42));
+            style.visuals.panel_fill = Color32::from_rgb(248, 250, 252);
+        }
+        ctx.set_style_of(theme, style);
+    }
+
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.key_pressed(egui::Key::F1)) {
+            self.goto(Page::Help, 0);
+        }
+        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::K)) {
+            self.show_palette = !self.show_palette;
+        }
+    }
+
+    pub fn render_menu_bar(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.menu_button("File", |ui| {
+                if ui.button("Save Ledger to SQLite").clicked() {
+                    let _ = self.engine.save_db(&self.db_path);
+                    self.status_line = format!("saved to {}", self.db_path.display());
+                    ui.close();
+                }
+                if ui.button("Import Visit Log...").clicked() {
+                    self.goto(Page::Notes, 1);
+                    ui.close();
+                }
+            });
+            ui.menu_button("Edit", |ui| {
+                if ui.button("Log a Visit...").clicked() {
+                    self.goto(Page::Timeline, 1);
+                    ui.close();
+                }
+                if ui.button("Clear Filters").clicked() {
+                    self.filter_venue.clear();
+                    self.filter_tag.clear();
+                    self.search_query.clear();
+                    self.status_line = "filters cleared".to_string();
+                    ui.close();
+                }
+            });
+            ui.menu_button("View", |ui| {
+                if ui.button("Dark").clicked() {
+                    self.dark_mode = true;
+                    ui.close();
+                }
+                if ui.button("Light").clicked() {
+                    self.dark_mode = false;
+                    ui.close();
+                }
+                ui.separator();
+                if ui.button("English").clicked() {
+                    self.locale = AppLocale::En;
+                    ui.close();
+                }
+                if ui.button("Deutsch").clicked() {
+                    self.locale = AppLocale::De;
+                    ui.close();
+                }
+            });
+            ui.menu_button("Insert", |ui| {
+                if ui.button("Preset: KHM Sunday Visit").clicked() {
+                    self.run(Command::LogVisit {
+                        venue_id: "khm".to_string(),
+                        day: None,
+                        title: "Sunday at the KHM".to_string(),
+                        rating: 5,
+                        notes: "Seeded from the Insert menu.".to_string(),
+                        tags: vec!["paintings".to_string()],
+                    });
+                    self.goto(Page::Timeline, 0);
+                    ui.close();
+                }
+                if ui.button("Preset: Deal 5 Due Cards").clicked() {
+                    let count = 5;
+                    self.run(Command::QuizDue { count, today: None });
+                    self.quiz_count = count;
+                    self.quiz_cards = self.engine.quiz_due(count, self.engine.today_day);
+                    self.quiz_reveal = false;
+                    self.goto(Page::Quiz, 0);
+                    ui.close();
+                }
+            });
+            ui.menu_button("Modify", |ui| {
+                if ui.button("Reset Search & Filters").clicked() {
+                    self.filter_venue.clear();
+                    self.filter_tag.clear();
+                    self.search_query = "klimt".to_string();
+                    self.status_line = "search reset".to_string();
+                    ui.close();
+                }
+                if ui.button("Reveal Quiz Answers").clicked() {
+                    self.quiz_reveal = true;
+                    self.goto(Page::Quiz, 0);
+                    ui.close();
+                }
+            });
+            ui.menu_button("Commands", |ui| {
+                for (label, page, sub) in [
+                    ("Run Status Summary", Page::Timeline, 0),
+                    ("Search Collection", Page::Collection, 0),
+                    ("Tick Exhibition Checklist", Page::Checklists, 0),
+                    ("Deal Due Quiz Cards", Page::Quiz, 0),
+                    ("Append Critique Note", Page::Notes, 0),
+                ] {
+                    if ui.button(label).clicked() {
+                        let _ = Command::Status.dispatch(&mut self.engine);
+                        self.goto(page, sub);
+                        ui.close();
+                    }
+                }
+            });
+            ui.menu_button("Window", |ui| {
+                for (label, page, sub) in [
+                    ("Visit Timeline", Page::Timeline, 0),
+                    ("Collection Browser", Page::Collection, 0),
+                    ("Exhibition Checklists", Page::Checklists, 0),
+                    ("Daily Quiz", Page::Quiz, 0),
+                    ("Notes & Import", Page::Notes, 0),
+                    ("Chat", Page::Chat, 0),
+                    ("Help (F1)", Page::Help, 0),
+                ] {
+                    if ui.button(label).clicked() {
+                        self.goto(page, sub);
+                        ui.close();
+                    }
+                }
+            });
+            ui.menu_button("Help", |ui| {
+                if ui.button("Command Palette (Ctrl+K)").clicked() {
+                    self.show_palette = true;
+                    ui.close();
+                }
+                if ui.button("Keyboard Shortcuts").clicked() {
+                    self.show_shortcuts = true;
+                    ui.close();
+                }
+                if ui.button("Documentation (F1)").clicked() {
+                    self.goto(Page::Help, 0);
+                    ui.close();
+                }
+                if ui.button("Licenses").clicked() {
+                    self.show_licenses = true;
+                    ui.close();
+                }
+                if ui.button("About CultureCraft").clicked() {
+                    self.show_about = true;
+                    ui.close();
+                }
+            });
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let theme_lbl = if self.dark_mode { "Light" } else { "Dark" };
+                if ui.button(theme_lbl).clicked() {
+                    self.dark_mode = !self.dark_mode;
+                }
+                let loc_lbl = self.locale.label();
+                if ui.button(loc_lbl).clicked() {
+                    self.locale = match self.locale {
+                        AppLocale::En => AppLocale::De,
+                        AppLocale::De => AppLocale::En,
+                    };
+                }
+                ui.label(format!(
+                    "Visits: {} | Works: {} | Due: {}",
+                    self.engine.visits.len(),
+                    self.engine.artworks.len(),
+                    self.engine.quiz_due(100, self.engine.today_day).len()
+                ));
+            });
         });
+        let _ = ctx;
+    }
+
+    fn render_modals(&mut self, ctx: &egui::Context) {
+        if self.show_palette {
+            let mut open = self.show_palette;
+            let mut nav_target: Option<(Page, usize)> = None;
+            egui::Window::new("Command Palette")
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.palette_query)
+                            .hint_text("Filter commands..."),
+                    );
+                    for (label, page, sub) in [
+                        ("Timeline: Recent Visits", Page::Timeline, 0),
+                        ("Timeline: Log a Visit", Page::Timeline, 1),
+                        ("Collection: Search & Rate", Page::Collection, 0),
+                        ("Collection: Floor-Map Pins", Page::Collection, 1),
+                        ("Checklists: Progress", Page::Checklists, 0),
+                        ("Quiz: Due Cards", Page::Quiz, 0),
+                        ("Notes: Critique & Import", Page::Notes, 0),
+                        ("Notes: Import File Shape", Page::Notes, 1),
+                        ("Assistant Chat", Page::Chat, 0),
+                        ("Help Documentation (F1)", Page::Help, 0),
+                    ] {
+                        if (self.palette_query.is_empty()
+                            || label
+                                .to_ascii_lowercase()
+                                .contains(&self.palette_query.to_ascii_lowercase()))
+                            && ui.button(label).clicked()
+                        {
+                            nav_target = Some((page, sub));
+                        }
+                    }
+                });
+            self.show_palette = open;
+            if let Some((page, sub)) = nav_target {
+                self.goto(page, sub);
+                self.show_palette = false;
+            }
+        }
+        if self.show_shortcuts {
+            egui::Window::new("Keyboard Shortcuts")
+                .open(&mut self.show_shortcuts)
+                .show(ctx, |ui| {
+                    ui.label("F1: Open Help");
+                    ui.label("Ctrl+K: Toggle Command Palette");
+                    ui.label("Ctrl+MouseWheel: Zoom UI (browser zoom)");
+                });
+        }
+        if self.show_licenses {
+            egui::Window::new("Licenses & Attribution")
+                .open(&mut self.show_licenses)
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.label(ATTRIBUTION_MD);
+                    });
+                });
+        }
     }
 
     pub fn render_sidebar(&mut self, ui: &mut egui::Ui) {
@@ -232,15 +478,10 @@ impl eframe::App for CultureCraftApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.apply_theme(&ctx);
+        self.handle_shortcuts(&ctx);
 
         egui::Panel::top("culturecraft_top_menu").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tr(
-                    self.locale,
-                    "Personal museum ledger for Vienna",
-                    "Persoenliches Museums-Journal fuer Wien",
-                ));
-            });
+            self.render_menu_bar(&ctx, ui);
         });
         egui::Panel::bottom("culturecraft_status_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -256,6 +497,7 @@ impl eframe::App for CultureCraftApp {
             self.render_page(ui);
         });
 
+        self.render_modals(&ctx);
         if self.show_about {
             egui::Window::new("About CultureCraft").show(&ctx, |ui| {
                 ui.label(format!("CultureCraft v{APP_VERSION}"));
@@ -705,6 +947,11 @@ impl CultureCraftApp {
     fn show_chat(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
         ui.heading(RichText::new(tr(locale, "Assistant", "Assistent")).size(20.0));
+        // Local-first assistant chat. There is no remote LlmConfig wired up yet:
+        // the dock reports it explicitly instead of pretending otherwise.
+        ui.label("no model selected -- connect an MCP client or local Ollama endpoint to draft visit notes from natural language.");
+        ui.label("LlmConfig: unconfigured (local catalog search only).");
+        ui.separator();
         egui::ScrollArea::vertical()
             .max_height(320.0)
             .show(ui, |ui| {

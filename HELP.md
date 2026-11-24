@@ -45,3 +45,16 @@ culturecraft-mcp mcp --automation-read-root C:\data\in --automation-write-root C
 
 ### Import file shape
 A JSON array, or an object with one of `visits`, `entries`, `items`, `log`, `works`. Each entry accepts `title`/`artwork`/`work`/`name`, `creator`/`artist`/`composer`, `venue`, `date` (`YYYY-MM-DD`) or `day`, `rating`, `notes`/`critique`, `tags`.
+
+## Tips
+
+- Press `Ctrl+K` for the Command Palette, `F1` for Help. The palette jumps to any of the six workbenches.
+- Rating `0` means unrated; it keeps the work or visit in the list without affecting averages.
+- Keep venue ids short and stable (`khm`, `albertina`, `musikverein`): filters, pins, and imports all match on them.
+- Quiz grades: `1` forgotten (due today), `2` hesitant (due tomorrow), `3` recalled, `4` instant. Grade honestly; the scheduler adapts.
+- Pin maps are named (`belvedere:upper`, `khm:floor1`). A move with an empty map keeps the current map.
+
+## Other Crafts
+
+CultureCraft is part of the `sandraschi` Pure-Rust ArtCraft ecosystem alongside
+`chronocraft`, `graphcraft`, `buchcraft`, `smbcraft`, `lenscraft`, and `synthcraft`.
