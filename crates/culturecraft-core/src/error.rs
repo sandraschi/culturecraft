@@ -15,4 +15,13 @@ pub enum CultureError {
 
     #[error("Serialization error: {0}")]
     Serialization(String),
+
+    #[error("LLM backend offline: {0}")]
+    Offline(String),
+
+    #[error("LLM model error: {0}")]
+    Model(String),
+
+    #[error("LLM protocol error: {0}")]
+    Protocol(String),
 }

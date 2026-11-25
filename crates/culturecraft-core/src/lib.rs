@@ -7,6 +7,7 @@
 
 pub mod db;
 pub mod error;
+pub mod llm;
 pub mod model;
 pub mod scheduler;
 
@@ -748,6 +749,36 @@ impl CultureEngine {
     }
 }
 
+/// Compact ledger snapshot prepended to chat system prompts so the model
+/// answers from real data. Capped so prompts stay small.
+fn ledger_context(engine: &CultureEngine) -> String {
+    let mut out = format!(
+        "Venues: {} | Works: {} | Visits: {} | Review cards: {} | Today: {}\n",
+        engine.venues.len(),
+        engine.artworks.len(),
+        engine.visits.len(),
+        engine.cards.len(),
+        format_day(engine.today_day)
+    );
+    let due = engine.quiz_due(5, engine.today_day);
+    if !due.is_empty() {
+        let fronts: Vec<String> = due.iter().take(5).map(|c| c.front.clone()).collect();
+        out.push_str(&format!("Due quiz cards: {}\n", fronts.join(" | ")));
+    }
+    let recent: Vec<String> = engine
+        .list_visits(None, None)
+        .into_iter()
+        .take(5)
+        .map(|v| format!("{} @ {} ({}/5)", v.title, v.venue_id, v.rating))
+        .collect();
+    if !recent.is_empty() {
+        out.push_str("Recent visits: ");
+        out.push_str(&recent.join(" | "));
+        out.push('\n');
+    }
+    out
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "command", content = "params", rename_all = "snake_case")]
 pub enum Command {
@@ -805,6 +836,11 @@ pub enum Command {
     ListVenues,
     ListExhibitions,
     ExportLedger,
+    Chat {
+        message: String,
+        model: Option<String>,
+    },
+    LlmStatus,
 }
 
 impl Command {
@@ -918,6 +954,36 @@ impl Command {
                 "visits": engine.visits,
                 "cards": engine.cards,
             })),
+            Self::Chat { message, model } => {
+                let cfg = crate::llm::LlmConfig::from_env();
+                let wanted = model.as_deref().unwrap_or(&cfg.model).to_string();
+                let transport = crate::llm::OllamaHttp::new(&cfg.url)?;
+                let resolved = crate::llm::detect_model(&transport, &wanted)?;
+                let system = format!(
+                    "{}\n\n---\n\n## Role\nYou are CultureCraft's ledger curator. Answer concisely using the ledger context below. Quote venue and artwork ids exactly. Never invent visits, ratings, or grades.\n\n## Ledger context\n{}",
+                    crate::llm::SKILL_MD,
+                    ledger_context(engine)
+                );
+                let answer = crate::llm::chat_once(&transport, &resolved, &system, &[], message)?;
+                Ok(json!({ "model": resolved, "answer": answer }))
+            }
+            Self::LlmStatus => {
+                let cfg = crate::llm::LlmConfig::from_env();
+                match crate::llm::OllamaHttp::new(&cfg.url) {
+                    Ok(transport) => {
+                        let st = crate::llm::status(&transport, &cfg.model);
+                        serde_json::to_value(st)
+                            .map_err(|e| CultureError::Serialization(e.to_string()))
+                    }
+                    Err(e) => Ok(json!({
+                        "url": cfg.url,
+                        "model": cfg.model,
+                        "reachable": false,
+                        "resident": false,
+                        "detail": e.to_string(),
+                    })),
+                }
+            }
         }
     }
 }

@@ -144,6 +144,15 @@ pub enum CliSub {
     ListExhibitions,
     /// Export the whole ledger (venues, works, exhibitions, visits, cards) as JSON
     Export,
+    /// Ask the local Ollama model with ledger context
+    Chat {
+        #[arg(long)]
+        message: String,
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Probe the Ollama backend (reachable, version, resolved model)
+    LlmStatus,
 }
 
 /// Validated automation roots for one MCP server run.
@@ -366,6 +375,8 @@ fn main() {
         CliSub::ListVenues => Command::ListVenues,
         CliSub::ListExhibitions => Command::ListExhibitions,
         CliSub::Export => Command::ExportLedger,
+        CliSub::Chat { message, model } => Command::Chat { message, model },
+        CliSub::LlmStatus => Command::LlmStatus,
     };
 
     match cmd.dispatch(&mut engine) {
@@ -488,6 +499,11 @@ pub fn handle_mcp_request(
                 "list_venues" => Ok(Command::ListVenues),
                 "list_exhibitions" => Ok(Command::ListExhibitions),
                 "export_ledger" => Ok(Command::ExportLedger),
+                "chat" => Ok(Command::Chat {
+                    message: str_arg(&args, "message"),
+                    model: opt_str_arg(&args, "model"),
+                }),
+                "llm_status" => Ok(Command::LlmStatus),
                 other => Err(format!("Unknown tool '{other}'")),
             };
 
@@ -576,7 +592,9 @@ fn mcp_tools_schema() -> Value {
         { "name": "search_works", "description": "Search catalog works by title or creator.", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } }, "required": ["query"] } },
         { "name": "list_venues", "description": "List all known venues (museums, concert halls, opera houses).", "inputSchema": { "type": "object", "properties": {} } },
         { "name": "list_exhibitions", "description": "List all exhibitions with seen-vs-total progress.", "inputSchema": { "type": "object", "properties": {} } },
-        { "name": "export_ledger", "description": "Export the whole ledger (venues, works, exhibitions, visits, review cards) as one JSON document.", "inputSchema": { "type": "object", "properties": {} } }
+        { "name": "export_ledger", "description": "Export the whole ledger (venues, works, exhibitions, visits, review cards) as one JSON document.", "inputSchema": { "type": "object", "properties": {} } },
+        { "name": "chat", "description": "Ask the local Ollama model with ledger context. Resolves the model resident-first; reports which model answered.", "inputSchema": { "type": "object", "properties": { "message": { "type": "string" }, "model": { "type": "string" } }, "required": ["message"] } },
+        { "name": "llm_status", "description": "Probe the Ollama backend: reachable, version, resolved model, resident or cold.", "inputSchema": { "type": "object", "properties": {} } }
     ])
 }
 
@@ -775,7 +793,7 @@ mod tests {
     }
 
     #[test]
-    fn mcp_initialize_and_tools_list_return_16_tools() {
+    fn mcp_initialize_and_tools_list_return_18_tools() {
         let (roots, _r, _w) = test_roots();
         let mut eng = CultureEngine::seeded(20_000);
         let db = std::env::temp_dir().join(format!("culture_mcp_{}.db", std::process::id()));
@@ -798,7 +816,7 @@ mod tests {
             .as_array()
             .map(Vec::len)
             .unwrap_or(0);
-        assert_eq!(tools, 16);
+        assert_eq!(tools, 18);
         let _ = std::fs::remove_file(&db);
     }
 
@@ -887,6 +905,27 @@ mod tests {
             .as_str()
             .unwrap_or("");
         assert!(text.contains("venues") && text.contains("cards"));
+        let _ = std::fs::remove_file(&db);
+    }
+
+    #[test]
+    fn mcp_llm_status_returns_probe_envelope() {
+        let (roots, _r, _w) = test_roots();
+        let mut eng = CultureEngine::seeded(20_000);
+        let db = std::env::temp_dir().join(format!("culture_mcp6_{}.db", std::process::id()));
+        let resp = handle_mcp_request(
+            &json!({"jsonrpc":"2.0","id":15,"method":"tools/call",
+                "params":{"name":"llm_status","arguments":{}}}),
+            &mut eng,
+            &db,
+            &roots,
+        )
+        .unwrap_or_default();
+        assert_eq!(resp["result"]["isError"], false);
+        assert!(resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("reachable"));
         let _ = std::fs::remove_file(&db);
     }
 
