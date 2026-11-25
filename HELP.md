@@ -11,7 +11,7 @@ It provides 6 integrated workbenches in the left sidebar:
 3. **Exhibition Checklists** -- seen-vs-total progress bars; tick items seen; remaining list.
 4. **Daily Quiz** -- due review cards only, most overdue first; reveal answers; grade 1-4.
 5. **Notes & Import** -- append critique notes to visits; import `khm-visit-log.json` shaped files.
-6. **Assistant & Help** -- local-first chat and 6-tab documentation.
+6. **Assistant & Help** -- local-first chat with skill-based personalities, and 7-tab documentation.
 
 ## Functions
 
@@ -47,6 +47,17 @@ culturecraft-mcp mcp --automation-read-root C:\data\in --automation-write-root C
 ```
 `prompts/list` offers `plan-museum-day`, `daily-quiz-session`, and
 `import-review` guided workflows (see `docs/TOOLS.md`).
+
+### Assistant chat (Ollama, local-first)
+```powershell
+culturecraft-mcp llm-status
+culturecraft-mcp chat --message "What venues do I have?"
+```
+The studio Assistant answers through your local Ollama (`CULTURECRAFT_OLLAMA_URL`,
+`CULTURECRAFT_MODEL`; see `docs/CONFIGURATION.md`). Model resolution is
+resident-first: a loaded model answers, otherwise the highest-preference
+installed one. The chat loads the `culture-ledger` skill as its system prompt
+base with Curator, Quiz Master, Critic, and Custom personalities.
 
 ### Import file shape
 A JSON array, or an object with one of `visits`, `entries`, `items`, `log`, `works`. Each entry accepts `title`/`artwork`/`work`/`name`, `creator`/`artist`/`composer`, `venue`, `date` (`YYYY-MM-DD`) or `day`, `rating`, `notes`/`critique`, `tags`.

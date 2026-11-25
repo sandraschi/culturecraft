@@ -4,13 +4,142 @@ use crate::help_docs::{HELP_TABS_DE, HELP_TABS_EN};
 use crate::skin;
 use crate::subapps;
 use culturecraft_core::{
-    default_db_path, format_day, today_day, Command, CultureEngine, ReviewCard, APP_VERSION,
+    default_db_path, format_day,
+    llm::{self, LlmConfig},
+    today_day, Command, CultureEngine, ReviewCard, APP_VERSION,
 };
 use eframe::egui::{self, RichText};
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self as std_mpsc, Receiver};
 
 const HELP_MD: &str = include_str!("../../../HELP.md");
 const ATTRIBUTION_MD: &str = include_str!("../../../ATTRIBUTION.md");
+
+/// Chat and LLM settings persisted next to the database.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChatSettings {
+    url: String,
+    model: String,
+    personality: String,
+    custom_prompt: String,
+    history: Vec<(String, String)>,
+}
+
+fn settings_path(db_path: &Path) -> PathBuf {
+    db_path.parent().map_or_else(
+        || PathBuf::from("culturecraft-settings.json"),
+        |p| p.join("settings.json"),
+    )
+}
+
+fn load_settings(db_path: &Path) -> ChatSettings {
+    let cfg = LlmConfig::from_env();
+    let fallback = ChatSettings {
+        url: cfg.url,
+        model: cfg.model,
+        personality: "curator".to_string(),
+        custom_prompt: String::new(),
+        history: vec![(
+            "CultureCraft".to_string(),
+            "Log visits, track checklists, and quiz yourself on your own collection.".to_string(),
+        )],
+    };
+    std::fs::read_to_string(settings_path(db_path))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<ChatSettings>(&raw).ok())
+        .map(|mut s| {
+            s.history.truncate(100);
+            s
+        })
+        .unwrap_or(fallback)
+}
+/// Chat personalities. The default pins the `culture-ledger` skill as the
+/// system prompt base; the role text is layered on top.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Personality {
+    Curator,
+    QuizMaster,
+    Critic,
+    Custom,
+}
+
+impl Personality {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Curator => "Ledger Curator",
+            Self::QuizMaster => "Quiz Master",
+            Self::Critic => "Visit Critic",
+            Self::Custom => "Custom",
+        }
+    }
+
+    pub fn role(self, custom: &str) -> String {
+        match self {
+            Self::Curator => "You are CultureCraft's ledger curator. Answer concisely using the ledger context. Quote venue and artwork ids exactly. Never invent visits, ratings, or grades.".to_string(),
+            Self::QuizMaster => "You are CultureCraft's quiz master. Ask one review question at a time from the ledger context and wait for the answer. Never grade on the human's behalf.".to_string(),
+            Self::Critic => "You are CultureCraft's visit critic. Give short, honest critique notes on the visits in the ledger context: what to revisit, what to skip, what to rate.".to_string(),
+            Self::Custom => {
+                if custom.trim().is_empty() {
+                    "You are CultureCraft's assistant. Answer concisely.".to_string()
+                } else {
+                    custom.to_string()
+                }
+            }
+        }
+    }
+
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "quiz" => Self::QuizMaster,
+            "critic" => Self::Critic,
+            "custom" => Self::Custom,
+            _ => Self::Curator,
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Curator => "curator",
+            Self::QuizMaster => "quiz",
+            Self::Critic => "critic",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+/// Outcome of one background LLM call (chat answer or backend probe).
+pub enum ChatOutcome {
+    Answer { model: String, text: String },
+    Status(String),
+    Error(String),
+}
+
+/// Clickable example prompts, grouped by topic. Click fills the input;
+/// nothing is sent until the human presses Send.
+pub const EXAMPLE_PROMPTS: &[(&str, &[&str])] = &[
+    (
+        "Visits",
+        &[
+            "What did I visit at the KHM?",
+            "Show my recent visits and what to revisit",
+        ],
+    ),
+    (
+        "Collection",
+        &[
+            "Find works by Klimt in my catalog",
+            "Which exhibitions still have unseen works?",
+        ],
+    ),
+    (
+        "Quiz",
+        &[
+            "Quiz me on 5 cards, one at a time",
+            "What review cards are due today?",
+        ],
+    ),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppLocale {
@@ -74,9 +203,16 @@ pub struct CultureCraftApp {
     pub note_text: String,
     pub import_path: String,
     pub import_result: String,
-    // Assistant
+    // Assistant (skill-first chat over the local LLM backend)
     pub chat_input: String,
     pub chat_history: Vec<(String, String)>,
+    pub llm_url: String,
+    pub llm_model: String,
+    pub llm_line: String,
+    pub personality: Personality,
+    pub custom_prompt: String,
+    pub thinking: bool,
+    pub chat_rx: Option<Receiver<ChatOutcome>>,
     pub help_tab: usize,
     pub show_about: bool,
     pub show_palette: bool,
@@ -103,6 +239,7 @@ impl CultureCraftApp {
     pub fn with_db_path(db_path: PathBuf) -> Self {
         let engine = CultureEngine::open_or_seed(&db_path)
             .unwrap_or_else(|_| CultureEngine::seeded(today_day()));
+        let chat_settings = load_settings(&db_path);
         let first_exhibition = engine
             .exhibitions
             .first()
@@ -147,10 +284,14 @@ impl CultureCraftApp {
             import_path: String::new(),
             import_result: String::new(),
             chat_input: String::new(),
-            chat_history: vec![(
-                "CultureCraft".into(),
-                "Log visits, track checklists, and quiz yourself on your own collection.".into(),
-            )],
+            chat_history: chat_settings.history.clone(),
+            llm_url: chat_settings.url.clone(),
+            llm_model: chat_settings.model.clone(),
+            llm_line: "Backend not checked yet. Press Check.".to_string(),
+            personality: Personality::from_id(&chat_settings.personality),
+            custom_prompt: chat_settings.custom_prompt.clone(),
+            thinking: false,
+            chat_rx: None,
             help_tab: 0,
             show_about: false,
             show_palette: false,
@@ -177,6 +318,184 @@ impl CultureCraftApp {
             Err(e) => {
                 self.status_line = format!("error: {e}");
             }
+        }
+    }
+
+    fn save_settings(&self) {
+        let settings = ChatSettings {
+            url: self.llm_url.clone(),
+            model: self.llm_model.clone(),
+            personality: self.personality.id().to_string(),
+            custom_prompt: self.custom_prompt.clone(),
+            history: self.chat_history.clone(),
+        };
+        if let Ok(raw) = serde_json::to_string_pretty(&settings) {
+            let _ = std::fs::write(settings_path(&self.db_path), raw);
+        }
+    }
+
+    fn push_chat(&mut self, who: &str, text: &str) {
+        self.chat_history.push((who.to_string(), text.to_string()));
+        if self.chat_history.len() > 100 {
+            let drop = self.chat_history.len() - 100;
+            self.chat_history.drain(..drop);
+        }
+        self.save_settings();
+    }
+
+    fn system_prompt(&self) -> String {
+        format!(
+            "{}\n\n---\n\n## Role\n{}",
+            llm::SKILL_MD,
+            self.personality.role(&self.custom_prompt)
+        )
+    }
+
+    /// Send the input to the local model on a worker thread. The UI stays
+    /// responsive; `poll_chat` collects the answer on the next frames.
+    fn send_chat(&mut self) {
+        let user = self.chat_input.trim().to_string();
+        if user.is_empty() || self.thinking {
+            return;
+        }
+        self.chat_input.clear();
+        self.push_chat("You", &user);
+        let url = self.llm_url.trim().to_string();
+        let wanted = self.llm_model.trim().to_string();
+        let system = self.system_prompt();
+        let history = self.chat_history.clone();
+        let db_path = self.db_path.clone();
+        let (tx, rx) = std_mpsc::channel();
+        self.chat_rx = Some(rx);
+        self.thinking = true;
+        std::thread::spawn(move || {
+            let outcome = match llm::OllamaHttp::new(&url) {
+                Ok(t) => match llm::detect_model(&t, &wanted) {
+                    Ok(model) => {
+                        // Worker-thread engine loaded from the saved database:
+                        // read-only tools answer from real data, mutations stay
+                        // in the CLI/MCP where the human confirmed them.
+                        let mut eng = CultureEngine::open_or_seed(&db_path)
+                            .unwrap_or_else(|_| CultureEngine::seeded(today_day()));
+                        let mut exec = |name: &str,
+                                        args: &serde_json::Value|
+                         -> Result<String, String> {
+                            match Command::from_tool_call(name, args) {
+                                Ok(cmd) => match cmd {
+                                    Command::Status
+                                    | Command::Stats
+                                    | Command::ListVisits { .. }
+                                    | Command::ChecklistStatus { .. }
+                                    | Command::QuizDue { .. }
+                                    | Command::SearchWorks { .. }
+                                    | Command::ListVenues
+                                    | Command::ListExhibitions
+                                    | Command::ExportLedger
+                                    | Command::LlmStatus => {
+                                        match cmd.dispatch(&mut eng) {
+                                            Ok(val) => Ok(serde_json::to_string_pretty(
+                                                &val,
+                                            )
+                                            .unwrap_or_else(|_| "{}".to_string())),
+                                            Err(e) => Err(e.to_string()),
+                                        }
+                                    }
+                                    _ => Err("that change needs the CLI or MCP tools; the studio chat is read-only".to_string()),
+                                },
+                                Err(e) => Err(e),
+                            }
+                        };
+                        match llm::chat_with_tools(
+                            &t, &model, &system, &history, &user, &mut exec, 8,
+                        ) {
+                            Ok((text, _)) => ChatOutcome::Answer { model, text },
+                            Err(e) => ChatOutcome::Error(format!("chat failed: {e}")),
+                        }
+                    }
+                    Err(e) => ChatOutcome::Error(format!("no model: {e}")),
+                },
+                Err(e) => ChatOutcome::Error(format!("backend offline: {e}")),
+            };
+            let _ = tx.send(outcome);
+        });
+    }
+
+    /// Probe the backend on a worker thread; never blocks the UI.
+    fn check_backend(&mut self) {
+        if self.thinking {
+            return;
+        }
+        let url = self.llm_url.trim().to_string();
+        let wanted = self.llm_model.trim().to_string();
+        let (tx, rx) = std_mpsc::channel();
+        self.chat_rx = Some(rx);
+        self.thinking = true;
+        self.llm_line = "Checking...".to_string();
+        std::thread::spawn(move || {
+            let line = match llm::OllamaHttp::new(&url) {
+                Ok(t) => {
+                    let st = llm::status(&t, &wanted);
+                    if st.reachable {
+                        format!(
+                            "Ollama {} | model {} ({}) | {}",
+                            st.version.unwrap_or_else(|| "?".to_string()),
+                            st.model,
+                            if st.resident { "resident" } else { "cold" },
+                            st.detail
+                        )
+                    } else {
+                        format!("Not detected: {}", st.detail)
+                    }
+                }
+                Err(e) => format!("Not detected: {e}"),
+            };
+            let _ = tx.send(ChatOutcome::Status(line));
+        });
+    }
+
+    /// Collect a finished background call. Call every frame from the chat page.
+    fn poll_chat(&mut self) {
+        let done = self
+            .chat_rx
+            .as_ref()
+            .map(|rx| rx.try_recv().ok())
+            .unwrap_or(None);
+        if let Some(outcome) = done {
+            self.chat_rx = None;
+            self.thinking = false;
+            match outcome {
+                ChatOutcome::Answer { model, text } => {
+                    self.push_chat("CultureCraft", &format!("[{model}] {text}"));
+                    self.status_line = format!("chat answered with {model}");
+                }
+                ChatOutcome::Status(line) => {
+                    self.llm_line = line;
+                    self.save_settings();
+                }
+                ChatOutcome::Error(text) => {
+                    self.push_chat("CultureCraft", &text);
+                }
+            }
+        }
+    }
+
+    fn export_chat(&mut self) {
+        let dir = self
+            .db_path
+            .parent()
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let path = dir.join(format!("culturecraft-chat-{stamp}.txt"));
+        let mut out = String::new();
+        for (who, msg) in &self.chat_history {
+            out.push_str(&format!("[{stamp}] {who}: {msg}\n"));
+        }
+        match std::fs::write(&path, out) {
+            Ok(()) => self.status_line = format!("chat exported to {}", path.display()),
+            Err(e) => self.status_line = format!("error: export failed: {e}"),
         }
     }
 
@@ -1026,18 +1345,78 @@ impl CultureCraftApp {
     fn show_chat(&mut self, ui: &mut egui::Ui) {
         let locale = self.locale;
         let skin = skin::current(self.dark_mode);
+        self.poll_chat();
         ui.heading(
             RichText::new(tr(locale, "Assistant", "Assistent"))
                 .size(20.0)
                 .color(skin.accent),
         );
-        // Local-first assistant chat. There is no remote LlmConfig wired up yet:
-        // the dock reports it explicitly instead of pretending otherwise.
-        ui.label("no model selected -- connect an MCP client or local Ollama endpoint to draft visit notes from natural language.");
-        ui.label("LlmConfig: unconfigured (local catalog search only).");
+        ui.label(
+            RichText::new("skill: culture-ledger (system prompt base)")
+                .small()
+                .color(skin.muted),
+        );
+        // LLM settings row: endpoint, model, backend probe.
+        ui.horizontal(|ui| {
+            ui.label(tr(locale, "Ollama URL:", "Ollama-URL:"));
+            let url_changed = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.llm_url)
+                        .hint_text("http://127.0.0.1:11434")
+                        .desired_width(200.0),
+                )
+                .changed();
+            ui.label(tr(locale, "Model:", "Modell:"));
+            let model_changed = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.llm_model)
+                        .hint_text("gemma4:12b")
+                        .desired_width(140.0),
+                )
+                .changed();
+            if ui.button(tr(locale, "Check", "Pruefen")).clicked() {
+                self.check_backend();
+            }
+            if url_changed || model_changed {
+                self.save_settings();
+            }
+        });
+        ui.label(RichText::new(&self.llm_line).small().color(skin.muted));
+        if self.llm_line == "Backend not checked yet. Press Check." {
+            ui.label(
+                RichText::new("no model selected -- press Check, then Send. Without a backend the chat answers from the local catalog only.")
+                    .small()
+                    .color(skin.warn),
+            );
+        }
+        // Personality selector.
+        ui.horizontal(|ui| {
+            ui.label(tr(locale, "Personality:", "Rolle:"));
+            for p in [
+                Personality::Curator,
+                Personality::QuizMaster,
+                Personality::Critic,
+                Personality::Custom,
+            ] {
+                if ui
+                    .selectable_label(self.personality == p, p.label())
+                    .clicked()
+                {
+                    self.personality = p;
+                    self.save_settings();
+                }
+            }
+        });
+        if self.personality == Personality::Custom {
+            ui.add(
+                egui::TextEdit::multiline(&mut self.custom_prompt)
+                    .hint_text("Custom role instructions for the model")
+                    .desired_rows(2),
+            );
+        }
         ui.separator();
         egui::ScrollArea::vertical()
-            .max_height(320.0)
+            .max_height(300.0)
             .show(ui, |ui| {
                 for (who, msg) in &self.chat_history.clone() {
                     ui.group(|ui| {
@@ -1045,26 +1424,43 @@ impl CultureCraftApp {
                         ui.label(msg);
                     });
                 }
+                if self.thinking {
+                    ui.label(RichText::new("Thinking...").color(skin.muted));
+                }
             });
+        // Example prompts: click fills the input, never auto-sends.
+        for (topic, prompts) in EXAMPLE_PROMPTS {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(*topic).strong().small().color(skin.muted));
+                for prompt in *prompts {
+                    if ui.small_button(*prompt).clicked() {
+                        self.chat_input = (*prompt).to_string();
+                    }
+                }
+            });
+        }
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.chat_input).hint_text("Ask about your visits and collection"));
-            if ui.button(tr(locale, "Send", "Senden")).clicked() && !self.chat_input.trim().is_empty()
-            {
-                let q = self.chat_input.trim().to_string();
-                self.chat_input.clear();
-                let hits = self.engine.search_works(&q).len();
-                let due = self.engine.quiz_due(100, self.engine.today_day).len();
-                self.chat_history.push(("You".into(), q.clone()));
-                self.chat_history.push((
-                    "CultureCraft".into(),
-                    format!(
-                        "Catalog holds {} works, {} visits; '{q}' matches {hits} work(s); {due} quiz card(s) due.",
-                        self.engine.artworks.len(),
-                        self.engine.visits.len()
-                    ),
-                ));
+            let send = ui.add(
+                egui::TextEdit::singleline(&mut self.chat_input)
+                    .hint_text("Ask about your visits and collection")
+                    .desired_width(420.0),
+            );
+            let enter = send.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let go = ui.button(tr(locale, "Send", "Senden")).clicked() || enter;
+            if go && !self.chat_input.trim().is_empty() && !self.thinking {
+                self.send_chat();
+            }
+            if ui.button(tr(locale, "Export", "Export")).clicked() {
+                self.export_chat();
+            }
+            if ui.button(tr(locale, "Clear", "Leeren")).clicked() {
+                self.chat_history.clear();
+                self.save_settings();
             }
         });
+        if self.thinking {
+            ui.ctx().request_repaint();
+        }
     }
 
     fn show_help(&mut self, ui: &mut egui::Ui) {

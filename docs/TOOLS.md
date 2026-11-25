@@ -1,6 +1,6 @@
 # CultureCraft Tools Reference
 
-All 16 tools exist in three places with the same semantics: the `Command`
+All 18 tools exist in three places with the same semantics: the `Command`
 command bus (L1 core), the CLI (`culturecraft-mcp <command>`), and the MCP
 2026-07-28 stdio server (`tools/call`). Every panel in the studio calls the
 same bus via `Command::dispatch`, so the automation interface can do
@@ -25,6 +25,7 @@ each).
 | `list-venues` | `list_venues` | All venues (museums, concert halls, opera houses) |
 | `list-exhibitions` | `list_exhibitions` | All exhibitions with seen-vs-total progress |
 | `export` | `export_ledger` | Whole ledger (venues, works, exhibitions, visits, cards) as one JSON document |
+| `llm-status` | `llm_status` | Ollama probe: reachable, version, resolved model, resident or cold |
 
 ## Mutations (all persist to SQLite and return the updated object)
 
@@ -37,6 +38,15 @@ each).
 | `grade-card --card ID --grade 1-4 [--day D]` | `grade_card` | `1` forgotten … `4` instant; reschedules the card |
 | `import-lens --path FILE` | `import_lenscraft_json` | Imports `khm-visit-log.json` shaped files (array, or object with `visits`/`entries`/`items`/`log`/`works`); MCP path must be inside the read root |
 | `move-pin --artwork ID --x F --y F [--map ID]` | `move_pin` | Moves a floor-map pin; x/y within 0-2000 |
+| `chat --message T [--model M]` | `chat` | Asks the local Ollama model with ledger context; resolves the model resident-first and reports which model answered |
+
+## Skill
+
+`crates/culturecraft-core/skills/culture-ledger/SKILL.md` is the skill-first
+system prompt base: tool categories, methodology, configuration. The studio
+Assistant loads it under every personality; MCP clients get the same
+workflows as `prompts/list` entries (`plan-museum-day`, `daily-quiz-session`,
+`import-review`). See `docs/CONFIGURATION.md` for the Ollama settings.
 
 ## Examples
 
@@ -56,6 +66,8 @@ culturecraft-mcp import-lens --path C:\data\in\khm-visit-log.json
 culturecraft-mcp move-pin --artwork art_klimt_kiss --x 210 --y 110 --map belvedere:upper
 culturecraft-mcp search --query klimt
 culturecraft-mcp export
+culturecraft-mcp llm-status
+culturecraft-mcp chat --message "What venues do I have?"
 ```
 
 MCP server (both flags required):

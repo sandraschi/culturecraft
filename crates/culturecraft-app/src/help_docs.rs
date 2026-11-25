@@ -35,6 +35,13 @@ pub const HELP_TABS_EN: &[(&str, &str)] = &[
         "Three tiers: L1 culturecraft-core (SQLite catalog, scheduler), L2 culturecraft-mcp (CLI plus \
         MCP server), L3 this studio. All panel changes run through Command::dispatch.",
     ),
+    (
+        "Skills",
+        "The culture-ledger skill teaches assistants the tool surface: 10 read-only tools, 8 mutations, \
+        plus the plan-museum-day, daily-quiz-session, and import-review workflows. The Assistant chat loads \
+        it as the system prompt base; pick a personality (Curator, Quiz Master, Critic, Custom) to layer a \
+        role on top. Source: crates/culturecraft-core/skills/culture-ledger/SKILL.md.",
+    ),
 ];
 
 pub const HELP_TABS_DE: &[(&str, &str)] = &[
@@ -69,5 +76,12 @@ pub const HELP_TABS_DE: &[(&str, &str)] = &[
         "Technik",
         "Drei Ebenen: L1 culturecraft-core (SQLite-Katalog, Lernplaner), L2 culturecraft-mcp \
         (CLI plus MCP-Server), L3 dieses Studio. Alle Aenderungen laufen ueber Command::dispatch.",
+    ),
+    (
+        "Fertigkeiten",
+        "Der culture-ledger-Skill erklaert Assistenten die Werkzeugoberflaeche: 10 Lese-Werkzeuge, \
+        8 Aenderungen plus die Ablaeufe Museums-Tag planen, Tagesquiz und Import-Pruefung. Der Assistent-Chat \
+        laedt ihn als Systemprompt; eine Rolle (Kurator, Quizmaster, Kritiker, Eigene) legt den Ton fest. \
+        Quelle: crates/culturecraft-core/skills/culture-ledger/SKILL.md.",
     ),
 ];
