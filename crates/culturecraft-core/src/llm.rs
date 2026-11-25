@@ -309,6 +309,151 @@ pub fn chat_once(
         })
 }
 
+/// One tool call the model requested.
+#[derive(Debug, Clone)]
+pub struct ToolCall {
+    pub name: String,
+    pub arguments: Value,
+}
+
+fn parse_tool_calls(v: &Value) -> Vec<ToolCall> {
+    v.get("message")
+        .and_then(|m| m.get("tool_calls"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|c| {
+                    let f = c.get("function")?;
+                    let name = f.get("name").and_then(Value::as_str)?.to_string();
+                    let arguments = match f.get("arguments") {
+                        Some(Value::String(s)) => serde_json::from_str(s).unwrap_or(Value::Null),
+                        Some(other) => other.clone(),
+                        None => Value::Null,
+                    };
+                    Some(ToolCall { name, arguments })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn message_text(v: &Value) -> String {
+    v.get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_default()
+}
+
+/// Agentic chat loop: the model may call tools (same surface as the MCP
+/// server) and sees each result before answering. `exec` runs one tool call
+/// and returns its result text. Stops after `max_rounds` tool rounds and
+/// returns the final answer plus the number of tool rounds used.
+pub fn chat_with_tools(
+    t: &dyn LlmTransport,
+    model: &str,
+    system: &str,
+    history: &[(String, String)],
+    user: &str,
+    exec: &mut dyn FnMut(&str, &Value) -> Result<String, String>,
+    max_rounds: usize,
+) -> Result<(String, usize), CultureError> {
+    let mut messages: Vec<Value> = Vec::new();
+    messages.push(json!({ "role": "system", "content": system }));
+    for (role, content) in history {
+        let role = if role == "assistant" {
+            "assistant"
+        } else {
+            "user"
+        };
+        messages.push(json!({ "role": role, "content": content }));
+    }
+    messages.push(json!({ "role": "user", "content": user }));
+    let mut rounds = 0;
+    loop {
+        let body = json!({
+            "model": model,
+            "messages": messages,
+            "tools": tool_definitions(),
+            "stream": false,
+        });
+        let v = t.chat(&body)?;
+        let calls = parse_tool_calls(&v);
+        if calls.is_empty() {
+            let text = message_text(&v);
+            if text.trim().is_empty() {
+                return Err(CultureError::Protocol(
+                    "ollama /api/chat returned no message content".into(),
+                ));
+            }
+            return Ok((text, rounds));
+        }
+        if rounds >= max_rounds {
+            let text = message_text(&v);
+            let text = if text.trim().is_empty() {
+                format!(
+                    "I used {rounds} tool rounds without a final answer; the last results are above."
+                )
+            } else {
+                text
+            };
+            return Ok((text, rounds));
+        }
+        rounds += 1;
+        messages.push(json!({
+            "role": "assistant",
+            "content": message_text(&v),
+            "tool_calls": v.get("message").and_then(|m| m.get("tool_calls")).cloned().unwrap_or(Value::Null),
+        }));
+        for call in calls {
+            let result = exec(&call.name, &call.arguments).unwrap_or_else(|e| e);
+            messages.push(json!({ "role": "tool", "content": result }));
+        }
+    }
+}
+
+/// Tool definitions sent with every agentic chat request. Same surface as
+/// `tools/list` on the MCP server; the server builds its list from here.
+pub fn tool_definitions() -> Value {
+    json!([
+        { "type": "function", "function": { "name": "culture_status", "description": "Get CultureCraft engine status, catalog counts, and current ledger day.", "parameters": { "type": "object", "properties": {} } } },
+        { "type": "function", "function": { "name": "culture_stats", "description": "Show catalog statistics: counts per venue and work kind, seen exhibition totals, average rating.", "parameters": { "type": "object", "properties": {} } } },
+        { "type": "function", "function": { "name": "list_visits", "description": "List recorded visits, optionally filtered by venue id or tag.", "parameters": { "type": "object", "properties": { "venue": { "type": "string" }, "tag": { "type": "string" } } } } },
+        { "type": "function", "function": { "name": "log_visit", "description": "Log a venue visit with title, rating 0-5, notes, and tags.", "parameters": { "type": "object", "properties": { "venue_id": { "type": "string" }, "title": { "type": "string" }, "day": { "type": "integer" }, "rating": { "type": "integer" }, "notes": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } } }, "required": ["venue_id", "title"] } } },
+        { "type": "function", "function": { "name": "rate_work", "description": "Rate a catalog work 0 (unrated) to 5.", "parameters": { "type": "object", "properties": { "artwork_id": { "type": "string" }, "rating": { "type": "integer" } }, "required": ["artwork_id", "rating"] } } },
+        { "type": "function", "function": { "name": "add_note", "description": "Append a critique note to a recorded visit.", "parameters": { "type": "object", "properties": { "visit_id": { "type": "string" }, "text": { "type": "string" } }, "required": ["visit_id", "text"] } } },
+        { "type": "function", "function": { "name": "checklist_status", "description": "Show seen-vs-total checklist for an exhibition.", "parameters": { "type": "object", "properties": { "exhibition_id": { "type": "string" } }, "required": ["exhibition_id"] } } },
+        { "type": "function", "function": { "name": "mark_seen", "description": "Mark an exhibition item seen or unseen.", "parameters": { "type": "object", "properties": { "exhibition_id": { "type": "string" }, "artwork_id": { "type": "string" } }, "required": ["exhibition_id", "artwork_id"] } } },
+        { "type": "function", "function": { "name": "quiz_due", "description": "Pick due review cards for the daily 2-minute quiz.", "parameters": { "type": "object", "properties": { "count": { "type": "integer" } } } } },
+        { "type": "function", "function": { "name": "grade_card", "description": "Record a grade 1-4 for a review card and reschedule it.", "parameters": { "type": "object", "properties": { "card_id": { "type": "string" }, "grade": { "type": "integer" } }, "required": ["card_id", "grade"] } } },
+        { "type": "function", "function": { "name": "move_pin", "description": "Move a floor-map pin for an artwork.", "parameters": { "type": "object", "properties": { "artwork_id": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "map_id": { "type": "string" } }, "required": ["artwork_id", "x", "y"] } } },
+        { "type": "function", "function": { "name": "search_works", "description": "Search catalog works by title or creator.", "parameters": { "type": "object", "properties": { "query": { "type": "string" } }, "required": ["query"] } } },
+        { "type": "function", "function": { "name": "list_venues", "description": "List all known venues.", "parameters": { "type": "object", "properties": {} } } },
+        { "type": "function", "function": { "name": "list_exhibitions", "description": "List all exhibitions with seen-vs-total progress.", "parameters": { "type": "object", "properties": {} } } },
+        { "type": "function", "function": { "name": "export_ledger", "description": "Export the whole ledger as one JSON document.", "parameters": { "type": "object", "properties": {} } } },
+        { "type": "function", "function": { "name": "llm_status", "description": "Probe the Ollama backend.", "parameters": { "type": "object", "properties": {} } } }
+    ])
+}
+
+/// MCP `tools/list` entry shape derived from one definition.
+fn tool_list_entry(def: &Value) -> Value {
+    json!({
+        "name": def.get("function").and_then(|f| f.get("name")).cloned().unwrap_or(Value::Null),
+        "description": def.get("function").and_then(|f| f.get("description")).cloned().unwrap_or(Value::Null),
+        "inputSchema": def.get("function").and_then(|f| f.get("parameters")).cloned().unwrap_or(json!({ "type": "object", "properties": {} })),
+    })
+}
+
+/// The MCP server builds `tools/list` from here: one surface, no drift.
+pub fn mcp_tools_schema() -> Value {
+    Value::Array(
+        tool_definitions()
+            .as_array()
+            .map(|arr| arr.iter().map(tool_list_entry).collect())
+            .unwrap_or_default(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,5 +534,82 @@ mod tests {
         };
         let out = chat_once(&t, "gemma4:12b", "sys", &[], "plan?").unwrap_or_default();
         assert_eq!(out, "Visit the KHM on Sunday.");
+    }
+
+    struct Scripted {
+        calls: std::cell::RefCell<usize>,
+    }
+
+    impl LlmTransport for Scripted {
+        fn base_url(&self) -> String {
+            "http://127.0.0.1:11434".to_string()
+        }
+        fn show(&self, _model: &str) -> Result<Value, CultureError> {
+            Ok(json!({}))
+        }
+        fn chat(&self, _body: &Value) -> Result<Value, CultureError> {
+            let mut n = self.calls.borrow_mut();
+            *n += 1;
+            if *n == 1 {
+                Ok(json!({ "message": {
+                    "content": "",
+                    "tool_calls": [{ "function": { "name": "list_venues", "arguments": {} } }],
+                } }))
+            } else {
+                Ok(json!({ "message": { "content": "You track khm and albertina." } }))
+            }
+        }
+        fn version(&self) -> Result<String, CultureError> {
+            Ok("0.0-test".to_string())
+        }
+        fn tags(&self) -> Result<Value, CultureError> {
+            Ok(json!({ "models": [] }))
+        }
+        fn ps(&self) -> Result<Value, CultureError> {
+            Ok(json!({ "models": [] }))
+        }
+    }
+
+    #[test]
+    fn chat_with_tools_runs_one_tool_round_then_answers() {
+        let t = Scripted {
+            calls: std::cell::RefCell::new(0),
+        };
+        let mut seen = Vec::new();
+        let mut exec = |name: &str, _args: &Value| -> Result<String, String> {
+            seen.push(name.to_string());
+            Ok("venues: khm, albertina".to_string())
+        };
+        let (answer, rounds) =
+            chat_with_tools(&t, "gemma4:12b", "sys", &[], "venues?", &mut exec, 8)
+                .unwrap_or_default();
+        assert_eq!(rounds, 1);
+        assert_eq!(seen, vec!["list_venues".to_string()]);
+        assert!(answer.contains("khm"));
+    }
+
+    #[test]
+    fn tool_definitions_cover_the_catalog_reads() {
+        let names: Vec<String> = tool_definitions()
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|d| {
+                        d.get("function")
+                            .and_then(|f| f.get("name"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        for needed in [
+            "list_venues",
+            "search_works",
+            "quiz_due",
+            "list_exhibitions",
+        ] {
+            assert!(names.iter().any(|n| n == needed), "missing {needed}");
+        }
     }
 }

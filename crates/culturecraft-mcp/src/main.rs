@@ -7,7 +7,9 @@
 #![forbid(unsafe_code)]
 
 use clap::{ArgAction, Parser, Subcommand};
-use culturecraft_core::{default_db_path, today_day, Command, CultureEngine, APP_VERSION};
+use culturecraft_core::{
+    default_db_path, llm as core_llm, today_day, Command, CultureEngine, APP_VERSION,
+};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::path::{Component, Path, PathBuf};
@@ -429,54 +431,6 @@ pub fn handle_mcp_request(
                 .unwrap_or_else(|| json!({}));
 
             let cmd_res: Result<Command, String> = match name {
-                "culture_status" => Ok(Command::Status),
-                "culture_stats" => Ok(Command::Stats),
-                "log_visit" => Ok(Command::LogVisit {
-                    venue_id: str_arg(&args, "venue_id"),
-                    day: args.get("day").and_then(Value::as_i64),
-                    title: str_arg(&args, "title"),
-                    rating: args.get("rating").and_then(Value::as_i64).unwrap_or(0) as i32,
-                    notes: str_arg(&args, "notes"),
-                    tags: args
-                        .get("tags")
-                        .and_then(Value::as_array)
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(Value::as_str)
-                                .map(str::to_string)
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                }),
-                "list_visits" => Ok(Command::ListVisits {
-                    venue: opt_str_arg(&args, "venue"),
-                    tag: opt_str_arg(&args, "tag"),
-                }),
-                "rate_work" => Ok(Command::RateWork {
-                    artwork_id: str_arg(&args, "artwork_id"),
-                    rating: args.get("rating").and_then(Value::as_i64).unwrap_or(0) as i32,
-                }),
-                "add_note" => Ok(Command::AddNote {
-                    visit_id: str_arg(&args, "visit_id"),
-                    text: str_arg(&args, "text"),
-                }),
-                "checklist_status" => Ok(Command::ChecklistStatus {
-                    exhibition_id: str_arg(&args, "exhibition_id"),
-                }),
-                "mark_seen" => Ok(Command::MarkSeen {
-                    exhibition_id: str_arg(&args, "exhibition_id"),
-                    artwork_id: str_arg(&args, "artwork_id"),
-                    seen: args.get("seen").and_then(Value::as_bool).unwrap_or(true),
-                }),
-                "quiz_due" => Ok(Command::QuizDue {
-                    count: args.get("count").and_then(Value::as_u64).unwrap_or(5) as usize,
-                    today: args.get("today").and_then(Value::as_i64),
-                }),
-                "grade_card" => Ok(Command::GradeCard {
-                    card_id: str_arg(&args, "card_id"),
-                    grade: args.get("grade").and_then(Value::as_u64).unwrap_or(0) as u8,
-                    today: args.get("today").and_then(Value::as_i64),
-                }),
                 "import_lenscraft_json" => {
                     let path = str_arg(&args, "path");
                     match roots.check_read(Path::new(&path)) {
@@ -487,24 +441,7 @@ pub fn handle_mcp_request(
                         Err(e) => Err(e),
                     }
                 }
-                "move_pin" => Ok(Command::MovePin {
-                    artwork_id: str_arg(&args, "artwork_id"),
-                    map_id: opt_str_arg(&args, "map_id"),
-                    x: args.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                    y: args.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                }),
-                "search_works" => Ok(Command::SearchWorks {
-                    query: str_arg(&args, "query"),
-                }),
-                "list_venues" => Ok(Command::ListVenues),
-                "list_exhibitions" => Ok(Command::ListExhibitions),
-                "export_ledger" => Ok(Command::ExportLedger),
-                "chat" => Ok(Command::Chat {
-                    message: str_arg(&args, "message"),
-                    model: opt_str_arg(&args, "model"),
-                }),
-                "llm_status" => Ok(Command::LlmStatus),
-                other => Err(format!("Unknown tool '{other}'")),
+                other => Command::from_tool_call(other, &args),
             };
 
             let result_text = match cmd_res {
@@ -571,33 +508,17 @@ fn str_arg(args: &Value, key: &str) -> String {
         .to_string()
 }
 
-fn opt_str_arg(args: &Value, key: &str) -> Option<String> {
-    args.get(key).and_then(Value::as_str).map(str::to_string)
-}
-
 fn mcp_tools_schema() -> Value {
-    json!([
-        { "name": "culture_status", "description": "Get CultureCraft engine status, catalog counts, and current ledger day.", "inputSchema": { "type": "object", "properties": {} } },
-        { "name": "culture_stats", "description": "Show catalog statistics: counts per venue and work kind, seen exhibition totals, average rating.", "inputSchema": { "type": "object", "properties": {} } },
-        { "name": "log_visit", "description": "Log a venue visit with title, rating 0-5, notes, and tags.", "inputSchema": { "type": "object", "properties": { "venue_id": { "type": "string" }, "title": { "type": "string" }, "day": { "type": "integer" }, "rating": { "type": "integer" }, "notes": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } } }, "required": ["venue_id", "title"] } },
-        { "name": "list_visits", "description": "List recorded visits, optionally filtered by venue id or tag.", "inputSchema": { "type": "object", "properties": { "venue": { "type": "string" }, "tag": { "type": "string" } } } },
-        { "name": "rate_work", "description": "Rate a catalog work 0 (unrated) to 5.", "inputSchema": { "type": "object", "properties": { "artwork_id": { "type": "string" }, "rating": { "type": "integer" } }, "required": ["artwork_id", "rating"] } },
-        { "name": "add_note", "description": "Append a critique note to a recorded visit.", "inputSchema": { "type": "object", "properties": { "visit_id": { "type": "string" }, "text": { "type": "string" } }, "required": ["visit_id", "text"] } },
-        { "name": "checklist_status", "description": "Show seen-vs-total checklist for an exhibition.", "inputSchema": { "type": "object", "properties": { "exhibition_id": { "type": "string" } }, "required": ["exhibition_id"] } },
-        { "name": "mark_seen", "description": "Mark an exhibition item seen or unseen.", "inputSchema": { "type": "object", "properties": { "exhibition_id": { "type": "string" }, "artwork_id": { "type": "string" }, "seen": { "type": "boolean" } }, "required": ["exhibition_id", "artwork_id"] } },
-        { "name": "quiz_due", "description": "Pick due review cards for the daily 2-minute quiz.", "inputSchema": { "type": "object", "properties": { "count": { "type": "integer" }, "today": { "type": "integer" } } } },
-        { "name": "grade_card", "description": "Record a grade 1-4 for a review card and reschedule it.", "inputSchema": { "type": "object", "properties": { "card_id": { "type": "string" }, "grade": { "type": "integer" }, "today": { "type": "integer" } }, "required": ["card_id", "grade"] } },
-        { "name": "import_lenscraft_json", "description": "Import a khm-visit-log.json shaped file from inside the read root.", "inputSchema": { "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] } },
-        { "name": "move_pin", "description": "Move a floor-map pin for an artwork (x/y within 0-2000, optional map id).", "inputSchema": { "type": "object", "properties": { "artwork_id": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "map_id": { "type": "string" } }, "required": ["artwork_id", "x", "y"] } },
-        { "name": "search_works", "description": "Search catalog works by title or creator.", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } }, "required": ["query"] } },
-        { "name": "list_venues", "description": "List all known venues (museums, concert halls, opera houses).", "inputSchema": { "type": "object", "properties": {} } },
-        { "name": "list_exhibitions", "description": "List all exhibitions with seen-vs-total progress.", "inputSchema": { "type": "object", "properties": {} } },
-        { "name": "export_ledger", "description": "Export the whole ledger (venues, works, exhibitions, visits, review cards) as one JSON document.", "inputSchema": { "type": "object", "properties": {} } },
-        { "name": "chat", "description": "Ask the local Ollama model with ledger context. Resolves the model resident-first; reports which model answered.", "inputSchema": { "type": "object", "properties": { "message": { "type": "string" }, "model": { "type": "string" } }, "required": ["message"] } },
-        { "name": "llm_status", "description": "Probe the Ollama backend: reachable, version, resolved model, resident or cold.", "inputSchema": { "type": "object", "properties": {} } }
-    ])
+    // Single surface: core definitions plus the file import and the chat
+    // entry point, which need MCP read roots or full CLI context.
+    let mut tools = core_llm::mcp_tools_schema()
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    tools.push(json!({ "name": "import_lenscraft_json", "description": "Import a khm-visit-log.json shaped file from inside the read root.", "inputSchema": { "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] } }));
+    tools.push(json!({ "name": "chat", "description": "Ask the local Ollama model with ledger context. Resolves the model resident-first; reports which model and how many tool rounds it used.", "inputSchema": { "type": "object", "properties": { "message": { "type": "string" }, "model": { "type": "string" } }, "required": ["message"] } }));
+    Value::Array(tools)
 }
-
 fn mcp_prompts_schema() -> Value {
     json!([
         {

@@ -843,7 +843,99 @@ pub enum Command {
     LlmStatus,
 }
 
+fn tool_str(args: &Value, key: &str) -> String {
+    args.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
+fn tool_opt_str(args: &Value, key: &str) -> Option<String> {
+    args.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+fn tool_i64(args: &Value, key: &str, default: i64) -> i64 {
+    args.get(key).and_then(Value::as_i64).unwrap_or(default)
+}
+
 impl Command {
+    /// Build a command from an MCP tool call or a model tool call. Every
+    /// name matches `tools/list`. File imports stay out: they need MCP read
+    /// roots, which core never sees.
+    pub fn from_tool_call(name: &str, args: &Value) -> Result<Self, String> {
+        match name {
+            "culture_status" => Ok(Self::Status),
+            "culture_stats" => Ok(Self::Stats),
+            "list_visits" => Ok(Self::ListVisits {
+                venue: tool_opt_str(args, "venue"),
+                tag: tool_opt_str(args, "tag"),
+            }),
+            "log_visit" => Ok(Self::LogVisit {
+                venue_id: tool_str(args, "venue_id"),
+                day: args.get("day").and_then(Value::as_i64),
+                title: tool_str(args, "title"),
+                rating: tool_i64(args, "rating", 0) as i32,
+                notes: tool_str(args, "notes"),
+                tags: args
+                    .get("tags")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            }),
+            "rate_work" => Ok(Self::RateWork {
+                artwork_id: tool_str(args, "artwork_id"),
+                rating: tool_i64(args, "rating", 0) as i32,
+            }),
+            "add_note" => Ok(Self::AddNote {
+                visit_id: tool_str(args, "visit_id"),
+                text: tool_str(args, "text"),
+            }),
+            "checklist_status" => Ok(Self::ChecklistStatus {
+                exhibition_id: tool_str(args, "exhibition_id"),
+            }),
+            "mark_seen" => Ok(Self::MarkSeen {
+                exhibition_id: tool_str(args, "exhibition_id"),
+                artwork_id: tool_str(args, "artwork_id"),
+                seen: args.get("seen").and_then(Value::as_bool).unwrap_or(true),
+            }),
+            "quiz_due" => Ok(Self::QuizDue {
+                count: args.get("count").and_then(Value::as_u64).unwrap_or(5) as usize,
+                today: args.get("today").and_then(Value::as_i64),
+            }),
+            "grade_card" => Ok(Self::GradeCard {
+                card_id: tool_str(args, "card_id"),
+                grade: args.get("grade").and_then(Value::as_u64).unwrap_or(0) as u8,
+                today: args.get("today").and_then(Value::as_i64),
+            }),
+            "move_pin" => Ok(Self::MovePin {
+                artwork_id: tool_str(args, "artwork_id"),
+                map_id: tool_opt_str(args, "map_id"),
+                x: args.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+                y: args.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+            }),
+            "search_works" => Ok(Self::SearchWorks {
+                query: tool_str(args, "query"),
+            }),
+            "list_venues" => Ok(Self::ListVenues),
+            "list_exhibitions" => Ok(Self::ListExhibitions),
+            "export_ledger" => Ok(Self::ExportLedger),
+            "chat" => Ok(Self::Chat {
+                message: tool_str(args, "message"),
+                model: tool_opt_str(args, "model"),
+            }),
+            "llm_status" => Ok(Self::LlmStatus),
+            "import_lenscraft_json" => Err(
+                "imports need an MCP read root; ask the human for the file path instead"
+                    .to_string(),
+            ),
+            other => Err(format!("Unknown tool '{other}'")),
+        }
+    }
     pub fn dispatch(&self, engine: &mut CultureEngine) -> Result<Value, CultureError> {
         match self {
             Self::Status => Ok(json!({
@@ -960,12 +1052,37 @@ impl Command {
                 let transport = crate::llm::OllamaHttp::new(&cfg.url)?;
                 let resolved = crate::llm::detect_model(&transport, &wanted)?;
                 let system = format!(
-                    "{}\n\n---\n\n## Role\nYou are CultureCraft's ledger curator. Answer concisely using the ledger context below. Quote venue and artwork ids exactly. Never invent visits, ratings, or grades.\n\n## Ledger context\n{}",
+                    "{}\n\n---\n\n## Role\nYou are CultureCraft's ledger curator. Answer concisely using tools for every fact. Quote venue and artwork ids exactly. Never invent visits, ratings, or grades.\n\n## Ledger context\n{}",
                     crate::llm::SKILL_MD,
                     ledger_context(engine)
                 );
-                let answer = crate::llm::chat_once(&transport, &resolved, &system, &[], message)?;
-                Ok(json!({ "model": resolved, "answer": answer }))
+                let engine_ref = engine;
+                let mut exec = |name: &str, args: &Value| -> Result<String, String> {
+                    if name == "chat" {
+                        return Err(
+                            "nested chat is not allowed; answer from the tool results so far"
+                                .to_string(),
+                        );
+                    }
+                    match Self::from_tool_call(name, args) {
+                        Ok(cmd) => match cmd.dispatch(&mut *engine_ref) {
+                            Ok(val) => Ok(serde_json::to_string_pretty(&val)
+                                .unwrap_or_else(|_| "{}".to_string())),
+                            Err(e) => Err(e.to_string()),
+                        },
+                        Err(e) => Err(e),
+                    }
+                };
+                let (answer, rounds) = crate::llm::chat_with_tools(
+                    &transport,
+                    &resolved,
+                    &system,
+                    &[],
+                    message,
+                    &mut exec,
+                    8,
+                )?;
+                Ok(json!({ "model": resolved, "tool_rounds": rounds, "answer": answer }))
             }
             Self::LlmStatus => {
                 let cfg = crate::llm::LlmConfig::from_env();
@@ -1078,6 +1195,20 @@ mod tests {
                 "missing {key}"
             );
         }
+    }
+
+    #[test]
+    fn from_tool_call_maps_reads_and_rejects_unknown() {
+        assert!(matches!(
+            Command::from_tool_call("list_venues", &Value::Null),
+            Ok(Command::ListVenues)
+        ));
+        assert!(matches!(
+            Command::from_tool_call("quiz_due", &json!({ "count": 3 })),
+            Ok(Command::QuizDue { .. })
+        ));
+        assert!(Command::from_tool_call("nope", &Value::Null).is_err());
+        assert!(Command::from_tool_call("import_lenscraft_json", &Value::Null).is_err());
     }
 
     #[test]
