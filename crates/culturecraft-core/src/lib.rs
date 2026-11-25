@@ -646,6 +646,31 @@ impl CultureEngine {
         }
     }
 
+    /// True while any seeded sample visit is still in the ledger.
+    pub fn has_sample_visits(&self) -> bool {
+        self.visits
+            .iter()
+            .any(|v| SAMPLE_VISIT_IDS.contains(&v.id.as_str()))
+    }
+
+    /// Delete the seeded sample visits and reset all checklist `seen` flags.
+    /// Returns `(removed_visits, reset_seen_items)`. Idempotent: a second
+    /// call removes nothing.
+    pub fn clear_sample_visits(&mut self) -> (usize, usize) {
+        let before = self.visits.len();
+        self.visits
+            .retain(|v| !SAMPLE_VISIT_IDS.contains(&v.id.as_str()));
+        let removed = before - self.visits.len();
+        let mut reset = 0;
+        for item in &mut self.items {
+            if item.seen {
+                item.seen = false;
+                reset += 1;
+            }
+        }
+        (removed, reset)
+    }
+
     /// Import a `khm-visit-log.json` shaped document (tolerant field names).
     pub fn import_lens_json(&mut self, raw: &str) -> Result<Value, CultureError> {
         let value: Value = serde_json::from_str(raw)
@@ -749,6 +774,14 @@ impl CultureEngine {
     }
 }
 
+/// Ids of the visits shipped with a fresh database. They are demo content;
+/// the studio marks them with a sample badge until they are cleared.
+pub const SAMPLE_VISIT_IDS: &[&str] = &[
+    "visit_khm_sunday",
+    "visit_beethoven_evening",
+    "visit_klimt_morning",
+];
+
 /// Compact ledger snapshot prepended to chat system prompts so the model
 /// answers from real data. Capped so prompts stay small.
 fn ledger_context(engine: &CultureEngine) -> String {
@@ -841,6 +874,7 @@ pub enum Command {
         model: Option<String>,
     },
     LlmStatus,
+    ClearSamples,
 }
 
 fn tool_str(args: &Value, key: &str) -> String {
@@ -929,6 +963,7 @@ impl Command {
                 model: tool_opt_str(args, "model"),
             }),
             "llm_status" => Ok(Self::LlmStatus),
+            "clear_samples" => Ok(Self::ClearSamples),
             "import_lenscraft_json" => Err(
                 "imports need an MCP read root; ask the human for the file path instead"
                     .to_string(),
@@ -1101,6 +1136,14 @@ impl Command {
                     })),
                 }
             }
+            Self::ClearSamples => {
+                let (removed_visits, reset_seen_items) = engine.clear_sample_visits();
+                Ok(json!({
+                    "removed_visits": removed_visits,
+                    "reset_seen_items": reset_seen_items,
+                    "has_sample_visits": engine.has_sample_visits(),
+                }))
+            }
         }
     }
 }
@@ -1209,6 +1252,22 @@ mod tests {
         ));
         assert!(Command::from_tool_call("nope", &Value::Null).is_err());
         assert!(Command::from_tool_call("import_lenscraft_json", &Value::Null).is_err());
+    }
+
+    #[test]
+    fn clear_samples_removes_seed_visits_once() {
+        let mut eng = CultureEngine::seeded(20_000);
+        assert!(eng.has_sample_visits());
+        let val = Command::ClearSamples
+            .dispatch(&mut eng)
+            .unwrap_or(Value::Null);
+        assert_eq!(val.get("removed_visits").and_then(Value::as_u64), Some(3));
+        assert!(!eng.has_sample_visits());
+        assert!(eng.items.iter().all(|i| !i.seen));
+        let again = Command::ClearSamples
+            .dispatch(&mut eng)
+            .unwrap_or(Value::Null);
+        assert_eq!(again.get("removed_visits").and_then(Value::as_u64), Some(0));
     }
 
     #[test]

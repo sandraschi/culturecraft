@@ -875,6 +875,25 @@ impl CultureCraftApp {
                 .size(20.0)
                 .color(skin.accent),
         );
+        if self.engine.has_sample_visits() {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(tr(
+                        locale,
+                        "Sample data: these 3 visits are demo content.",
+                        "Beispieldaten: diese 3 Besuche sind Demo-Inhalte.",
+                    ))
+                    .color(skin.warn),
+                );
+                if ui
+                    .button(tr(locale, "Clear sample data", "Beispieldaten loeschen"))
+                    .clicked()
+                {
+                    self.run(Command::ClearSamples);
+                }
+            });
+            ui.separator();
+        }
         ui.horizontal(|ui| {
             ui.label(tr(locale, "Venue filter:", "Hausfilter:"));
             ui.add(egui::TextEdit::singleline(&mut self.filter_venue).hint_text("Venue filter"));

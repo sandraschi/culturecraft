@@ -155,6 +155,8 @@ pub enum CliSub {
     },
     /// Probe the Ollama backend (reachable, version, resolved model)
     LlmStatus,
+    /// Delete the seeded sample visits and reset checklist seen flags
+    ClearSamples,
 }
 
 /// Validated automation roots for one MCP server run.
@@ -379,6 +381,7 @@ fn main() {
         CliSub::Export => Command::ExportLedger,
         CliSub::Chat { message, model } => Command::Chat { message, model },
         CliSub::LlmStatus => Command::LlmStatus,
+        CliSub::ClearSamples => Command::ClearSamples,
     };
 
     match cmd.dispatch(&mut engine) {
@@ -714,7 +717,7 @@ mod tests {
     }
 
     #[test]
-    fn mcp_initialize_and_tools_list_return_18_tools() {
+    fn mcp_initialize_and_tools_list_return_19_tools() {
         let (roots, _r, _w) = test_roots();
         let mut eng = CultureEngine::seeded(20_000);
         let db = std::env::temp_dir().join(format!("culture_mcp_{}.db", std::process::id()));
@@ -737,7 +740,7 @@ mod tests {
             .as_array()
             .map(Vec::len)
             .unwrap_or(0);
-        assert_eq!(tools, 18);
+        assert_eq!(tools, 19);
         let _ = std::fs::remove_file(&db);
     }
 
@@ -847,6 +850,28 @@ mod tests {
             .as_str()
             .unwrap_or("")
             .contains("reachable"));
+        let _ = std::fs::remove_file(&db);
+    }
+
+    #[test]
+    fn mcp_clear_samples_tool_removes_seed_visits() {
+        let (roots, _r, _w) = test_roots();
+        let mut eng = CultureEngine::seeded(20_000);
+        let db = std::env::temp_dir().join(format!("culture_mcp7_{}.db", std::process::id()));
+        let resp = handle_mcp_request(
+            &json!({"jsonrpc":"2.0","id":16,"method":"tools/call",
+                "params":{"name":"clear_samples","arguments":{}}}),
+            &mut eng,
+            &db,
+            &roots,
+        )
+        .unwrap_or_default();
+        assert_eq!(resp["result"]["isError"], false);
+        assert!(resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("removed_visits"));
+        assert!(!eng.has_sample_visits());
         let _ = std::fs::remove_file(&db);
     }
 

@@ -5,6 +5,8 @@
 **What is CultureCraft?**
 CultureCraft is a 3-tier Pure-Rust personal museum, opera, exhibition, and reading grand ledger for Vienna. It tracks venues, catalog works (with external QID links), exhibitions, visits with ratings and critique notes, personal tags, floor-map pins, and a spaced-repetition daily quiz.
 
+A fresh database ships with 3 sample visits (demo content, badged in the studio) so the Timeline, Checklists, and Quiz have something to show. Press Clear sample data on the Timeline page, or run `culturecraft-mcp clear-samples`, to start from an empty ledger.
+
 It provides 6 integrated workbenches in the left sidebar:
 1. **Visit Timeline** -- visits newest-first with venue, day, rating, notes, tags; filters by venue and tag; log form.
 2. **Collection Browser** -- catalog search by title or creator; rate works 0-5; move floor-map pins.

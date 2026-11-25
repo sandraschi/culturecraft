@@ -431,7 +431,8 @@ pub fn tool_definitions() -> Value {
         { "type": "function", "function": { "name": "list_venues", "description": "List all known venues.", "parameters": { "type": "object", "properties": {} } } },
         { "type": "function", "function": { "name": "list_exhibitions", "description": "List all exhibitions with seen-vs-total progress.", "parameters": { "type": "object", "properties": {} } } },
         { "type": "function", "function": { "name": "export_ledger", "description": "Export the whole ledger as one JSON document.", "parameters": { "type": "object", "properties": {} } } },
-        { "type": "function", "function": { "name": "llm_status", "description": "Probe the Ollama backend.", "parameters": { "type": "object", "properties": {} } } }
+        { "type": "function", "function": { "name": "llm_status", "description": "Probe the Ollama backend.", "parameters": { "type": "object", "properties": {} } } },
+        { "type": "function", "function": { "name": "clear_samples", "description": "Delete the seeded sample visits and reset checklist seen flags. Ask for confirmation first.", "parameters": { "type": "object", "properties": {} } } }
     ])
 }
 

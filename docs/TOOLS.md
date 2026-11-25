@@ -1,10 +1,14 @@
 # CultureCraft Tools Reference
 
-All 18 tools exist in three places with the same semantics: the `Command`
+All 19 tools exist in three places with the same semantics: the `Command`
 command bus (L1 core), the CLI (`culturecraft-mcp <command>`), and the MCP
 2026-07-28 stdio server (`tools/call`). Every panel in the studio calls the
 same bus via `Command::dispatch`, so the automation interface can do
 everything the GUI can.
+
+A fresh database ships with 3 sample visits and 2 checklist ticks as demo
+content, badged in the studio Timeline. `clear-samples` (or the Clear sample
+data button) deletes them and resets the ticks.
 
 Database: `%LOCALAPPDATA%\culturecraft\culturecraft.db` by default,
 `--db <PATH>` overrides it. In MCP mode the database lives under
@@ -38,7 +42,8 @@ each).
 | `grade-card --card ID --grade 1-4 [--day D]` | `grade_card` | `1` forgotten … `4` instant; reschedules the card |
 | `import-lens --path FILE` | `import_lenscraft_json` | Imports `khm-visit-log.json` shaped files (array, or object with `visits`/`entries`/`items`/`log`/`works`); MCP path must be inside the read root |
 | `move-pin --artwork ID --x F --y F [--map ID]` | `move_pin` | Moves a floor-map pin; x/y within 0-2000 |
-| `chat --message T [--model M]` | `chat` | Asks the local Ollama model with ledger context; resolves the model resident-first and reports which model answered |
+| `chat --message T [--model M]` | `chat` | Asks the local Ollama model with ledger context; resolves the model resident-first and reports which model and how many tool rounds it used |
+| `clear-samples` | `clear_samples` | Deletes the seeded sample visits and resets checklist `seen` flags (idempotent) |
 
 ## Skill
 
@@ -68,6 +73,7 @@ culturecraft-mcp search --query klimt
 culturecraft-mcp export
 culturecraft-mcp llm-status
 culturecraft-mcp chat --message "What venues do I have?"
+culturecraft-mcp clear-samples
 ```
 
 MCP server (both flags required):
