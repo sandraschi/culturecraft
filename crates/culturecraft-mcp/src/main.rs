@@ -157,6 +157,8 @@ pub enum CliSub {
     LlmStatus,
     /// Delete the seeded sample visits and reset checklist seen flags
     ClearSamples,
+    /// Backfill seeded venues missing from an older database
+    EnsureVenues,
 }
 
 /// Validated automation roots for one MCP server run.
@@ -382,6 +384,7 @@ fn main() {
         CliSub::Chat { message, model } => Command::Chat { message, model },
         CliSub::LlmStatus => Command::LlmStatus,
         CliSub::ClearSamples => Command::ClearSamples,
+        CliSub::EnsureVenues => Command::EnsureVenues,
     };
 
     match cmd.dispatch(&mut engine) {
@@ -717,7 +720,7 @@ mod tests {
     }
 
     #[test]
-    fn mcp_initialize_and_tools_list_return_19_tools() {
+    fn mcp_initialize_and_tools_list_return_20_tools() {
         let (roots, _r, _w) = test_roots();
         let mut eng = CultureEngine::seeded(20_000);
         let db = std::env::temp_dir().join(format!("culture_mcp_{}.db", std::process::id()));
@@ -740,7 +743,7 @@ mod tests {
             .as_array()
             .map(Vec::len)
             .unwrap_or(0);
-        assert_eq!(tools, 19);
+        assert_eq!(tools, 20);
         let _ = std::fs::remove_file(&db);
     }
 

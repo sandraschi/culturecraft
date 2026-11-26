@@ -8,6 +8,7 @@
 - Rebuilt the studio Assistant: LLM settings row with backend probe, 4 personalities (Curator, Quiz Master, Critic, Custom), 6 grouped example prompts, background answers with Thinking indicator, persisted history (100 max), transcript export, and Clear.
 - Declared the seeded demo content: the Timeline shows a sample-data badge with a Clear sample data button; `ClearSamples` command, `clear-samples` CLI subcommand, and `clear_samples` MCP tool delete the 3 sample visits and reset checklist ticks (19 tools total).
 - Added Konzerthaus, Stadthalle, Volksoper, and Theater an der Wien to the seeded venues (9 total); Stadthalle is kind `other` (multi-purpose arena).
+- Added `ensure_venues` backfill (`EnsureVenues` command, `ensure-venues` CLI, `ensure_venues` MCP tool, 20 tools total) for older databases.
 
 ## [0.1.0] - 2026-11-24
 

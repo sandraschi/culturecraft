@@ -35,6 +35,7 @@ Mutations (all persist to SQLite and return the updated object):
 - `import_lenscraft_json` (`path`) - imports visit-log JSON (array, or object with `visits`/`entries`/`items`/`log`/`works`); path must lie inside the read root
 - `move_pin` (`artwork_id`, `x`, `y`, `map_id?`) - moves a floor-map pin, x/y within 0-2000
 - `clear_samples` - deletes the seeded sample visits and resets checklist ticks; confirm first
+- `ensure_venues` - backfills seeded venues missing from an older database; idempotent
 - `chat` (`message`, `model?`) - asks the local Ollama model with ledger context; resolves the model resident-first
 
 ## Methodology

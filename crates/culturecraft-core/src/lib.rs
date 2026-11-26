@@ -80,8 +80,10 @@ impl CultureEngine {
         format!("{prefix}{}", self.next_id)
     }
 
-    fn seed(&mut self, today: i64) {
-        self.venues = vec![
+    /// The seeded venue catalog. Used for fresh databases and by
+    /// `ensure_venues` to backfill older ones.
+    fn seed_venues() -> Vec<Venue> {
+        vec![
             Venue {
                 id: "khm".into(),
                 name: "Kunsthistorisches Museum".into(),
@@ -145,7 +147,11 @@ impl CultureEngine {
                 city: "Vienna".into(),
                 district: "Mariahilf".into(),
             },
-        ];
+        ]
+    }
+
+    fn seed(&mut self, today: i64) {
+        self.venues = Self::seed_venues();
         let works = vec![
             (
                 "art_bruegel_hunters",
@@ -699,6 +705,20 @@ impl CultureEngine {
         (removed, reset)
     }
 
+    /// Backfill seeded venues missing from an older database. Adds nothing
+    /// already present; returns the ids that were added.
+    pub fn ensure_venues(&mut self) -> Vec<String> {
+        let mut added = Vec::new();
+        for venue in Self::seed_venues() {
+            if !self.venues.iter().any(|v| v.id == venue.id) {
+                added.push(venue.id.clone());
+                self.venues.push(venue);
+            }
+        }
+        self.sort_all();
+        added
+    }
+
     /// Import a `khm-visit-log.json` shaped document (tolerant field names).
     pub fn import_lens_json(&mut self, raw: &str) -> Result<Value, CultureError> {
         let value: Value = serde_json::from_str(raw)
@@ -903,6 +923,7 @@ pub enum Command {
     },
     LlmStatus,
     ClearSamples,
+    EnsureVenues,
 }
 
 fn tool_str(args: &Value, key: &str) -> String {
@@ -992,6 +1013,7 @@ impl Command {
             }),
             "llm_status" => Ok(Self::LlmStatus),
             "clear_samples" => Ok(Self::ClearSamples),
+            "ensure_venues" => Ok(Self::EnsureVenues),
             "import_lenscraft_json" => Err(
                 "imports need an MCP read root; ask the human for the file path instead"
                     .to_string(),
@@ -1172,6 +1194,14 @@ impl Command {
                     "has_sample_visits": engine.has_sample_visits(),
                 }))
             }
+            Self::EnsureVenues => {
+                let added = engine.ensure_venues();
+                Ok(json!({
+                    "added_venues": added,
+                    "added_count": added.len(),
+                    "venue_count": engine.venues.len(),
+                }))
+            }
         }
     }
 }
@@ -1280,6 +1310,24 @@ mod tests {
         ));
         assert!(Command::from_tool_call("nope", &Value::Null).is_err());
         assert!(Command::from_tool_call("import_lenscraft_json", &Value::Null).is_err());
+    }
+
+    #[test]
+    fn ensure_venues_backfills_old_database_once() {
+        let mut eng = CultureEngine::seeded(20_000);
+        eng.venues.retain(|v| {
+            ["khm", "albertina", "belvedere", "musikverein", "staatsoper"].contains(&v.id.as_str())
+        });
+        assert_eq!(eng.venues.len(), 5);
+        let val = Command::EnsureVenues
+            .dispatch(&mut eng)
+            .unwrap_or(Value::Null);
+        assert_eq!(val.get("added_count").and_then(Value::as_u64), Some(4));
+        assert_eq!(eng.venues.len(), 9);
+        let again = Command::EnsureVenues
+            .dispatch(&mut eng)
+            .unwrap_or(Value::Null);
+        assert_eq!(again.get("added_count").and_then(Value::as_u64), Some(0));
     }
 
     #[test]

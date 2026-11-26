@@ -1,6 +1,6 @@
 # CultureCraft Tools Reference
 
-All 19 tools exist in three places with the same semantics: the `Command`
+All 20 tools exist in three places with the same semantics: the `Command`
 command bus (L1 core), the CLI (`culturecraft-mcp <command>`), and the MCP
 2026-07-28 stdio server (`tools/call`). Every panel in the studio calls the
 same bus via `Command::dispatch`, so the automation interface can do
@@ -44,6 +44,7 @@ each).
 | `move-pin --artwork ID --x F --y F [--map ID]` | `move_pin` | Moves a floor-map pin; x/y within 0-2000 |
 | `chat --message T [--model M]` | `chat` | Asks the local Ollama model with ledger context; resolves the model resident-first and reports which model and how many tool rounds it used |
 | `clear-samples` | `clear_samples` | Deletes the seeded sample visits and resets checklist `seen` flags (idempotent) |
+| `ensure-venues` | `ensure_venues` | Backfills seeded venues missing from an older database (idempotent) |
 
 ## Skill
 
@@ -74,6 +75,7 @@ culturecraft-mcp export
 culturecraft-mcp llm-status
 culturecraft-mcp chat --message "What venues do I have?"
 culturecraft-mcp clear-samples
+culturecraft-mcp ensure-venues
 ```
 
 MCP server (both flags required):
