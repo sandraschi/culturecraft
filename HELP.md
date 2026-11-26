@@ -41,6 +41,10 @@ culturecraft-mcp import-lens --path C:\data\in\khm-visit-log.json
 culturecraft-mcp move-pin --artwork art_klimt_kiss --x 210 --y 110 --map belvedere:upper
 culturecraft-mcp search --query klimt
 culturecraft-mcp export
+culturecraft-mcp llm-status
+culturecraft-mcp chat --message "What venues do I have?"
+culturecraft-mcp clear-samples
+culturecraft-mcp ensure-venues
 ```
 
 ### MCP (both flags required) + AI workflow prompts

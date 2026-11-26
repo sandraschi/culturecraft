@@ -97,6 +97,9 @@ visit without confirmation.
 | `daily-quiz-session` | `count?` (default 5) | `quiz_due` → one card at a time: front, wait, back, grade → `grade_card` → summary |
 | `import-review` | `path` (required) | `import_lenscraft_json` → `list_visits` + `quiz_due` → summary + one follow-up suggestion |
 
-There is no autonomous sampling step: the studio's assistant dock is an
-explicit local-search stub (`no model selected`) until an `LlmConfig` is
-wired up. All agent reasoning happens in the connected MCP client.
+The studio Assistant and the `chat` tool run the same agentic loop against
+the local Ollama backend: the model may call any of the 20 tools (except file
+import, which needs MCP read roots) and answers from the results, up to 8
+tool rounds. The studio dock is read-only; mutations stay in the CLI/MCP
+where the human confirmed them. All agent reasoning happens locally; no
+cloud account, no API key (see `docs/CONFIGURATION.md`).

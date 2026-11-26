@@ -4,7 +4,7 @@
 
 ## Overview
 
-CultureCraft keeps one local ledger of your cultural life: venues (KHM, Albertina, Belvedere, Musikverein, Vienna State Opera), catalog works with external QID links, exhibitions with seen-vs-total checklists, visits with ratings and critique notes, personal tags, floor-map pins, and a spaced-repetition daily quiz drawn from your own visits.
+CultureCraft keeps one local ledger of your cultural life: venues (KHM, Albertina, Belvedere, Musikverein, Konzerthaus, Stadthalle, Vienna State Opera, Volksoper, Theater an der Wien), catalog works with external QID links, exhibitions with seen-vs-total checklists, visits with ratings and critique notes, personal tags, floor-map pins, and a spaced-repetition daily quiz drawn from your own visits.
 
 Six workbenches in one studio:
 
@@ -13,7 +13,7 @@ Six workbenches in one studio:
 3. **Exhibition Checklists** -- seen-vs-total progress per exhibition, mark items seen.
 4. **Daily Quiz** -- 2-minute quiz of due review cards, grade 1-4, deterministic rescheduling.
 5. **Notes & Import** -- append critique notes, import `khm-visit-log.json` shaped files.
-6. **Assistant & Help** -- local-first chat summary and 6-tab documentation.
+6. **Assistant & Help** -- agentic local-first chat (skill-based personalities, LLM settings, background answers) and 7-tab documentation.
 
 ## Feature Matrix
 
@@ -27,8 +27,11 @@ Six workbenches in one studio:
 | Visit ratings + critique notes + personal tags | `Implemented` | `culturecraft-core` |
 | Visit-log JSON import (`khm-visit-log.json` shaped files) | `Implemented` | `culturecraft-core` |
 | Stats (counts per venue/work kind, seen totals) | `Implemented` | `culturecraft-core` |
-| CLI + MCP `2026-07-28` stdio server (`13` tools, automation roots enforced) | `Implemented` | `culturecraft-mcp` |
-| Native `eframe`/`egui` 0.37 studio (6 workbenches, dark/light) | `Implemented` | `culturecraft-app` |
+| CLI + MCP `2026-07-28` stdio server (`20` tools, automation roots enforced) | `Implemented` | `culturecraft-mcp` |
+| Local-first LLM backend (Ollama transport, resident-first model, typed errors) | `Implemented` | `culturecraft-core::llm` |
+| Agentic chat (tool loop, 4 personalities, persisted history) + `culture-ledger` skill | `Implemented` | `culturecraft-core`, `culturecraft-app`, `culturecraft-mcp` |
+| Sample-data declaration (badge, clear button, `clear-samples`) + `ensure-venues` backfill | `Implemented` | `culturecraft-core`, `culturecraft-app`, `culturecraft-mcp` |
+| Native `eframe`/`egui` 0.37 studio (6 workbenches, dark/light, zoom, skins) | `Implemented` | `culturecraft-app` |
 
 ## Quick Start
 
