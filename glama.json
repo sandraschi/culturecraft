@@ -1,0 +1,184 @@
+{
+  "name": "culturecraft",
+  "description": "Personal museum, opera, exhibition, and reading grand ledger for Vienna: native studio, CLI, and MCP server over local SQLite, with optional local-first Ollama chat. No cloud, no API key.",
+  "version": "0.1.0",
+  "author": "Sandra Schipal",
+  "homepage": "https://github.com/sandraschi/culturecraft",
+  "repository": "https://github.com/sandraschi/culturecraft",
+  "license": "MIT OR Apache-2.0",
+  "mcp": {
+    "command": "cargo",
+    "args": ["run", "--quiet", "-p", "culturecraft-mcp", "--", "mcp", "--automation-read-root", "${workspaceFolder}/data/in", "--automation-write-root", "${workspaceFolder}/data/out"],
+    "env": {
+      "CULTURECRAFT_MODEL": "gemma4:12b"
+    }
+  },
+  "tools": [
+    {
+      "name": "culture_status",
+      "description": "Engine status, catalog counts, current ledger day",
+      "category": "ledger"
+    },
+    {
+      "name": "culture_stats",
+      "description": "Counts per venue and work kind, seen exhibition totals, average rating",
+      "category": "ledger"
+    },
+    {
+      "name": "list_visits",
+      "description": "Visits newest-first, optionally filtered by venue id or tag",
+      "category": "ledger"
+    },
+    {
+      "name": "log_visit",
+      "description": "Log a venue visit with title, rating 0-5, notes, and tags",
+      "category": "ledger"
+    },
+    {
+      "name": "rate_work",
+      "description": "Rate a catalog work 0 (unrated) to 5",
+      "category": "collection"
+    },
+    {
+      "name": "add_note",
+      "description": "Append a critique note to a recorded visit",
+      "category": "notes"
+    },
+    {
+      "name": "checklist_status",
+      "description": "Seen-vs-total checklist for an exhibition",
+      "category": "exhibition"
+    },
+    {
+      "name": "mark_seen",
+      "description": "Mark an exhibition item seen or unseen",
+      "category": "exhibition"
+    },
+    {
+      "name": "quiz_due",
+      "description": "Due review cards for the daily 2-minute quiz",
+      "category": "quiz"
+    },
+    {
+      "name": "grade_card",
+      "description": "Record a grade 1-4 for a review card and reschedule it",
+      "category": "quiz"
+    },
+    {
+      "name": "search_works",
+      "description": "Search catalog works by title or creator",
+      "category": "collection"
+    },
+    {
+      "name": "list_venues",
+      "description": "All venues: KHM, Albertina, Belvedere, Musikverein, Konzerthaus, Stadthalle, State Opera, Volksoper, Theater an der Wien",
+      "category": "ledger"
+    },
+    {
+      "name": "list_exhibitions",
+      "description": "Exhibitions with seen-vs-total progress",
+      "category": "exhibition"
+    },
+    {
+      "name": "export_ledger",
+      "description": "Whole ledger as one JSON document",
+      "category": "ledger"
+    },
+    {
+      "name": "import_lenscraft_json",
+      "description": "Import a visit-log JSON file from inside the read root",
+      "category": "import-export"
+    },
+    {
+      "name": "move_pin",
+      "description": "Move a floor-map pin for an artwork",
+      "category": "collection"
+    },
+    {
+      "name": "clear_samples",
+      "description": "Delete seeded sample visits and reset checklist ticks",
+      "category": "ledger"
+    },
+    {
+      "name": "ensure_venues",
+      "description": "Backfill seeded venues missing from an older database",
+      "category": "ledger"
+    },
+    {
+      "name": "chat",
+      "description": "Ask the local Ollama model with ledger context, resident-first model resolution, agentic tool loop",
+      "category": "ai"
+    },
+    {
+      "name": "llm_status",
+      "description": "Probe the Ollama backend: reachable, version, resolved model",
+      "category": "ai"
+    }
+  ],
+  "categories": {
+    "ledger": {
+      "description": "Ledger status, visits, venues, export, and sample-data maintenance",
+      "tools": ["culture_status", "culture_stats", "list_visits", "log_visit", "list_venues", "export_ledger", "clear_samples", "ensure_venues"]
+    },
+    "collection": {
+      "description": "Catalog works, ratings, and floor-map pins",
+      "tools": ["search_works", "rate_work", "move_pin"]
+    },
+    "exhibition": {
+      "description": "Exhibition checklists and progress",
+      "tools": ["checklist_status", "mark_seen", "list_exhibitions"]
+    },
+    "quiz": {
+      "description": "Spaced-repetition daily quiz",
+      "tools": ["quiz_due", "grade_card"]
+    },
+    "notes": {
+      "description": "Critique notes on visits",
+      "tools": ["add_note"]
+    },
+    "import-export": {
+      "description": "Visit-log JSON import (read-root confined)",
+      "tools": ["import_lenscraft_json"]
+    },
+    "ai": {
+      "description": "Local-first Ollama chat and backend probe (no cloud, no API key)",
+      "tools": ["chat", "llm_status"]
+    }
+  },
+  "examples": [
+    {
+      "title": "Which venues do I track?",
+      "description": "List all 9 seeded venues",
+      "code": "list_venues()"
+    },
+    {
+      "title": "Log a concert visit",
+      "description": "Record a Konzerthaus evening with rating and tags",
+      "code": "log_visit(venue_id='konzerthaus', title='Mahler evening', rating=5, tags=['concert'])"
+    },
+    {
+      "title": "Plan a museum day",
+      "description": "Agentic itinerary from checklists and past visits",
+      "code": "chat(message='Plan a museum day focused on Klimt')"
+    },
+    {
+      "title": "Daily quiz",
+      "description": "Due cards first, grade 1-4 to reschedule",
+      "code": "quiz_due(count=5)"
+    }
+  ],
+  "keywords": [
+    "culture",
+    "museum",
+    "opera",
+    "concert",
+    "ledger",
+    "quiz",
+    "spaced-repetition",
+    "ollama",
+    "local-ai",
+    "mcp",
+    "vienna",
+    "rust"
+  ]
+}

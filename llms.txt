@@ -1,0 +1,26 @@
+# CultureCraft
+
+> Personal museum, opera, exhibition, and reading grand ledger for Vienna. Native studio, CLI, and MCP server over local SQLite; optional local-first Ollama chat. No cloud, no API key.
+
+## Docs
+
+- [README](README.md) - what it does, workbenches, feature matrix, quick start
+- [Install](INSTALL.md) - NSIS installer, `.mcpb`, manual Cargo setup, Ollama for chat
+- [Help](HELP.md) - user guide: functions, CLI, MCP prompts, assistant chat, tips
+- [Tools](docs/TOOLS.md) - all 20 tools (CLI + MCP), AI workflow prompts, skill
+- [Configuration](docs/CONFIGURATION.md) - `CULTURECRAFT_OLLAMA_URL`, `CULTURECRAFT_MODEL`, settings file
+- [Troubleshooting](docs/TROUBLESHOOTING.md) - problem, cause, fix
+- [Skill](crates/culturecraft-core/skills/culture-ledger/SKILL.md) - system prompt base: tool surface, methodology, config
+- [Changelog](CHANGELOG.md) - what changed
+
+## Studio
+
+Six workbenches: Visit Timeline, Collection Browser, Exhibition Checklists, Daily Quiz, Notes & Import, Assistant & Help. Start with `start.bat` (`.\start.ps1`, `.\start.ps1 -Smoke` for headless).
+
+## MCP tools (20)
+
+Ledger reads: `culture_status`, `culture_stats`, `list_visits`, `checklist_status`, `quiz_due`, `search_works`, `list_venues`, `list_exhibitions`, `export_ledger`, `llm_status`. Mutations: `log_visit`, `rate_work`, `add_note`, `mark_seen`, `grade_card`, `import_lenscraft_json`, `move_pin`, `clear_samples`, `ensure_venues`, `chat`. Server needs `--automation-read-root` + `--automation-write-root`.
+
+## AI workflows (MCP prompts)
+
+`plan-museum-day`, `daily-quiz-session`, `import-review` via `prompts/list` + `prompts/get`.

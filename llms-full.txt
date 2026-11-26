@@ -1,0 +1,134 @@
+# CultureCraft - full context
+
+> Personal museum, opera, exhibition, and reading grand ledger for Vienna. Native studio, CLI, and MCP server over local SQLite; optional local-first Ollama chat. No cloud, no API key.
+
+---
+
+# README.md
+
+# CultureCraft
+
+**Personal museum, opera, exhibition, and reading grand ledger for Vienna** (`L1 culturecraft-core` + `L2 culturecraft-mcp` + `L3 culturecraft-app`).
+
+## Overview
+
+CultureCraft keeps one local ledger of your cultural life: venues (KHM, Albertina, Belvedere, Musikverein, Konzerthaus, Stadthalle, Vienna State Opera, Volksoper, Theater an der Wien), catalog works with external QID links, exhibitions with seen-vs-total checklists, visits with ratings and critique notes, personal tags, floor-map pins, and a spaced-repetition daily quiz drawn from your own visits.
+
+Six workbenches in one studio:
+
+1. **Visit Timeline** -- every visit newest-first, filtered by venue or tag; log form with rating and notes.
+2. **Collection Browser** -- catalog search by title or creator, work ratings, floor-map pin moves.
+3. **Exhibition Checklists** -- seen-vs-total progress per exhibition, mark items seen.
+4. **Daily Quiz** -- 2-minute quiz of due review cards, grade 1-4, deterministic rescheduling.
+5. **Notes & Import** -- append critique notes, import `khm-visit-log.json` shaped files.
+6. **Assistant & Help** -- agentic local-first chat (skill-based personalities, LLM settings, background answers) and 7-tab documentation.
+
+## Feature Matrix
+
+| Capability | Status | Crate / Module |
+|---|---|---|
+| SQLite cultural catalog (venues, works with QID links, exhibitions, visits, tags) | `Implemented` | `culturecraft-core` |
+| Exhibition checklists (seen works vs total per exhibition) | `Implemented` | `culturecraft-core` |
+| Floor-map pins (map id + x/y per work, moved via command) | `Implemented` | `culturecraft-core`, `culturecraft-app` |
+| Spaced-repetition scheduler (stability/difficulty, grades 1-4, deterministic) | `Implemented` | `culturecraft-core::scheduler` |
+| 2-minute daily quiz (due cards only, overdue first) | `Implemented` | `culturecraft-core` |
+| Visit ratings + critique notes + personal tags | `Implemented` | `culturecraft-core` |
+| Visit-log JSON import (`khm-visit-log.json` shaped files) | `Implemented` | `culturecraft-core` |
+| Stats (counts per venue/work kind, seen totals) | `Implemented` | `culturecraft-core` |
+| CLI + MCP `2026-07-28` stdio server (`20` tools, automation roots enforced) | `Implemented` | `culturecraft-mcp` |
+| Local-first LLM backend (Ollama transport, resident-first model, typed errors) | `Implemented` | `culturecraft-core::llm` |
+| Agentic chat (tool loop, 4 personalities, persisted history) + `culture-ledger` skill | `Implemented` | `culturecraft-core`, `culturecraft-app`, `culturecraft-mcp` |
+| Sample-data declaration (badge, clear button, `clear-samples`) + `ensure-venues` backfill | `Implemented` | `culturecraft-core`, `culturecraft-app`, `culturecraft-mcp` |
+| Native `eframe`/`egui` 0.37 studio (6 workbenches, dark/light, zoom, skins) | `Implemented` | `culturecraft-app` |
+
+## Quick Start
+
+```powershell
+# Launch desktop studio
+.\start.ps1
+
+# Run headless smoke test
+.\start.ps1 -Smoke
+
+# Run CLI commands
+cargo run -p culturecraft-mcp -- status
+cargo run -p culturecraft-mcp -- stats
+cargo run -p culturecraft-mcp -- quiz-due --count 5
+cargo run -p culturecraft-mcp -- checklist --exhibition ex_winter_gallery
+
+# Run MCP 2026-07-28 stdio server (both roots required)
+cargo run -p culturecraft-mcp -- mcp --automation-read-root C:\data\in --automation-write-root C:\data\out
+```
+
+## License
+
+Dual-licensed under `MIT OR Apache-2.0`.
+
+---
+
+# HELP.md (user guide)
+
+## Get Started, Functions, Usage, Tips, Other Crafts
+
+9 venues: `khm`, `albertina`, `belvedere`, `musikverein`, `konzerthaus`, `stadthalle`, `staatsoper`, `volksoper`, `theater_an_der_wien`. SQLite at `%LOCALAPPDATA%\culturecraft\culturecraft.db` (`--db` overrides). Scheduler: grade 1 = forgotten, 2 = hesitant, 3 = recalled, 4 = instant. A fresh database ships with 3 sample visits (demo content, badged in the studio); Clear sample data or `clear-samples` starts an empty ledger.
+
+CLI: `status`, `stats`, `list-venues`, `list-exhibitions`, `log-visit`, `list-visits`, `rate-work`, `add-note`, `checklist`, `mark-seen`, `quiz-due`, `grade-card`, `import-lens`, `move-pin`, `search`, `export`, `llm-status`, `chat`, `clear-samples`, `ensure-venues`. MCP: `culturecraft-mcp mcp --automation-read-root C:\data\in --automation-write-root C:\data\out`. Prompts: `plan-museum-day`, `daily-quiz-session`, `import-review`. Assistant: `llm-status`, `chat`, resident-first model resolution, `culture-ledger` skill with Curator/Quiz Master/Critic/Custom personalities.
+
+---
+
+# CLI --help (verbatim)
+
+CultureCraft personal museum, opera, exhibition, and reading grand ledger
+
+Usage: culturecraft-mcp.exe [OPTIONS] [COMMAND]
+
+Commands:
+  mcp               Run MCP 2026-07-28 JSON-RPC server on stdio
+  status            Show CultureCraft engine status
+  stats             Show catalog statistics
+  log-visit         Log a venue visit with rating, notes, and tags
+  list-visits       List visits, optionally filtered by venue id or tag
+  rate-work         Rate a catalog work 0..=5
+  add-note          Append a critique note to a visit
+  checklist         Show seen-vs-total checklist for an exhibition
+  mark-seen         Mark an exhibition item seen or unseen
+  quiz-due          Pick due review cards for the 2-minute daily quiz
+  grade-card        Record a grade 1..=4 for a review card
+  import-lens       Import a khm-visit-log.json shaped file
+  move-pin          Move a floor-map pin (also used by panel drags)
+  search            Search catalog works by title or creator
+  list-venues       List all known venues (museums, concert halls, opera houses)
+  list-exhibitions  List all exhibitions with seen-vs-total progress
+  export            Export the whole ledger (venues, works, exhibitions, visits, cards) as JSON
+  chat              Ask the local Ollama model with ledger context
+  llm-status        Probe the Ollama backend (reachable, version, resolved model)
+  clear-samples     Delete the seeded sample visits and reset checklist seen flags
+  ensure-venues     Backfill seeded venues missing from an older database
+  help              Print this message or the help of the given subcommand(s)
+
+Options:
+      --json       Emit structured JSON output
+      --db <DB>    Optional SQLite database file path override
+      --mcp        Launch MCP 2026-07-28 JSON-RPC server on stdio
+      --automation-read-root <AUTOMATION_READ_ROOT>   Required for MCP mode
+      --automation-write-root <AUTOMATION_WRITE_ROOT> Required for MCP mode
+  -h, --help       Print help
+  -V, --version    Print version
+
+---
+
+# Configuration (env vars)
+
+`CULTURECRAFT_OLLAMA_URL` (default `http://127.0.0.1:11434`), `CULTURECRAFT_MODEL` (default `gemma4:12b`, resident-first). Studio settings in `%LOCALAPPDATA%\culturecraft\settings.json` (URL, model, personality, custom prompt, last 100 chat messages). See docs/CONFIGURATION.md.
+
+---
+
+# Skill: culture-ledger (system prompt base)
+
+Skill-first tool surface with methodology (never invent ids, confirm before logging or clearing, one quiz card at a time, show tool errors verbatim) and configuration (Ollama URL/model, MCP read/write roots). Full text: crates/culturecraft-core/skills/culture-ledger/SKILL.md. Same workflows as MCP prompts `plan-museum-day`, `daily-quiz-session`, `import-review`.
+
+---
+
+# Release notes v0.1.0 (2026-11-24)
+
+3-tier Pure-Rust workspace: SQLite ledger, CLI + MCP stdio server (20 tools, automation roots enforced), native studio. 6 workbenches (Visit Timeline, Collection Browser, Exhibition Checklists, Daily Quiz, Notes & Import, Assistant & Help with 7-tab docs). 9 seeded venues. Sample visits declared as demo with badge + clear. Local-first agentic chat with resident-first Ollama resolution, 4 personalities, persisted history. MCP workflow prompts. Studio polish: menu bar, command palette, skins, zoom, shortcuts, licenses.
