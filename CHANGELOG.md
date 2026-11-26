@@ -7,6 +7,7 @@
 - Added `chat` and `llm-status` across `Command`, CLI, and MCP tools (18 tools total), plus `docs/CONFIGURATION.md` for `CULTURECRAFT_OLLAMA_URL` / `CULTURECRAFT_MODEL` and the studio settings file.
 - Rebuilt the studio Assistant: LLM settings row with backend probe, 4 personalities (Curator, Quiz Master, Critic, Custom), 6 grouped example prompts, background answers with Thinking indicator, persisted history (100 max), transcript export, and Clear.
 - Declared the seeded demo content: the Timeline shows a sample-data badge with a Clear sample data button; `ClearSamples` command, `clear-samples` CLI subcommand, and `clear_samples` MCP tool delete the 3 sample visits and reset checklist ticks (19 tools total).
+- Added Konzerthaus, Stadthalle, Volksoper, and Theater an der Wien to the seeded venues (9 total); Stadthalle is kind `other` (multi-purpose arena).
 
 ## [0.1.0] - 2026-11-24
 

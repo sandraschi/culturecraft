@@ -117,6 +117,34 @@ impl CultureEngine {
                 city: "Vienna".into(),
                 district: "Innere Stadt".into(),
             },
+            Venue {
+                id: "konzerthaus".into(),
+                name: "Wiener Konzerthaus".into(),
+                kind: VenueKind::ConcertHall,
+                city: "Vienna".into(),
+                district: "Landstrasse".into(),
+            },
+            Venue {
+                id: "stadthalle".into(),
+                name: "Wiener Stadthalle".into(),
+                kind: VenueKind::Other,
+                city: "Vienna".into(),
+                district: "Rudolfsheim-Fuenfhaus".into(),
+            },
+            Venue {
+                id: "volksoper".into(),
+                name: "Volksoper Wien".into(),
+                kind: VenueKind::OperaHouse,
+                city: "Vienna".into(),
+                district: "Alsergrund".into(),
+            },
+            Venue {
+                id: "theater_an_der_wien".into(),
+                name: "Theater an der Wien".into(),
+                kind: VenueKind::OperaHouse,
+                city: "Vienna".into(),
+                district: "Mariahilf".into(),
+            },
         ];
         let works = vec![
             (
@@ -1153,9 +1181,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seeded_engine_holds_five_venues_and_six_cards() {
+    fn seeded_engine_holds_nine_venues_and_six_cards() {
         let eng = CultureEngine::seeded(20_000);
-        assert_eq!(eng.venues.len(), 5);
+        assert_eq!(eng.venues.len(), 9);
         assert_eq!(eng.artworks.len(), 6);
         assert_eq!(eng.cards.len(), 6);
         assert_eq!(eng.visits.len(), 3);

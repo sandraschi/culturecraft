@@ -17,7 +17,7 @@ It provides 6 integrated workbenches in the left sidebar:
 
 ## Functions
 
-- **Venues**: `khm`, `albertina`, `belvedere`, `musikverein`, `staatsoper`.
+- **Venues**: `khm`, `albertina`, `belvedere`, `musikverein`, `konzerthaus`, `stadthalle`, `staatsoper`, `volksoper`, `theater_an_der_wien`.
 - **SQLite Persistence**: Auto-saves to `%LOCALAPPDATA%\culturecraft\culturecraft.db` (or `--db <PATH>`). In MCP mode the database lives under the write root.
 - **Scheduler**: grade 1 = forgotten (due today), 2 = hesitant (due tomorrow), 3 = recalled, 4 = instant. Good grades grow the interval; poor grades shrink stability and add a lapse.
 
