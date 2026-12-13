@@ -15,6 +15,18 @@ It provides 6 integrated workbenches in the left sidebar:
 5. **Notes & Import** -- append critique notes to visits; import `khm-visit-log.json` shaped files.
 6. **Assistant & Help** -- local-first chat with skill-based personalities, and 7-tab documentation.
 
+### First steps
+
+1. **Start the app.** Double-click `start.bat` (or run `.\start.ps1`). The Visit Timeline shows
+   three sample visits, badged as demo content.
+2. **Log a real visit.** Use the log form on the Visit Timeline: venue, title, rating, notes and
+   tags. It appears at the top of the timeline.
+3. **Find a work.** In the Collection Browser, search by title or creator and rate the work.
+4. **Do the daily quiz.** Open Daily Quiz, reveal each due card and grade it 1 to 4; the
+   scheduler picks the next date.
+5. **Clear the samples.** When you have your own entries, press Clear sample data on the Visit
+   Timeline (or run `culturecraft-mcp clear-samples`).
+
 ## Functions
 
 - **Venues**: `khm`, `albertina`, `belvedere`, `musikverein`, `konzerthaus`, `stadthalle`, `staatsoper`, `volksoper`, `theater_an_der_wien`.
@@ -22,6 +34,11 @@ It provides 6 integrated workbenches in the left sidebar:
 - **Scheduler**: grade 1 = forgotten (due today), 2 = hesitant (due tomorrow), 3 = recalled, 4 = instant. Good grades grow the interval; poor grades shrink stability and add a lapse.
 
 ## Usage
+
+### In the window
+
+Pick an exhibition in Exhibition Checklists and tick the works you have seen; the progress bar
+shows seen against total, and the remaining list shows what is left for the next visit.
 
 ### CLI
 ```powershell
@@ -80,3 +97,27 @@ A JSON array, or an object with one of `visits`, `entries`, `items`, `log`, `wor
 
 CultureCraft is part of the `sandraschi` Pure-Rust ArtCraft ecosystem alongside
 `chronocraft`, `graphcraft`, `buchcraft`, `smbcraft`, `lenscraft`, and `synthcraft`.
+
+- **LensCraft** writes museum visit logs; CultureCraft imports them (`khm-visit-log.json`
+  shaped files) with Notes & Import, `culturecraft-mcp import-lens --path <file>` or the MCP tool
+  `import_lenscraft_json`.
+- The other crafts listed exchange no data with CultureCraft yet (as of 2026-12-13).
+
+## Common Pitfalls & Safety
+
+- **Two databases.** The window uses `%LOCALAPPDATA%\culturecraft\culturecraft.db`; in MCP mode
+  the database lives under the automation write root. An agent therefore sees a different
+  ledger than the window unless both point at the same file (`--db`).
+- **Sample visits look real.** A fresh database has three sample visits, badged in the studio.
+  Clear them before you count or export your own.
+- **Your ledger is personal data.** Visits, ratings and critique notes stay in the local
+  database; back up `culturecraft.db` like any other personal file.
+- **Assistant chat uses your local Ollama.** Nothing goes to a cloud service, but the model you
+  choose sees your question and the ledger facts the assistant reads.
+- **MCP needs both roots.** `mcp` refuses to start without `--automation-read-root` and
+  `--automation-write-root`; imports are read only from the read root.
+
+## Planned Extensions
+
+No feature roadmap in this repo (as of 2026-12-13). The open items in
+`mcp-central-docs/projects/culturecraft/README.md` are repo chores: a CI workflow and packaging.
