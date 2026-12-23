@@ -88,7 +88,7 @@ culturecraft-mcp mcp --automation-read-root C:\data\in --automation-write-root C
 
 `prompts/list` exposes three guided workflows; `prompts/get` renders one
 into a step-by-step tool-use plan. The agent proposes, the human disposes
-(grades, confirms, edits) — the agent never grades a quiz card or logs a
+(grades, confirms, edits) - the agent never grades a quiz card or logs a
 visit without confirmation.
 
 | Prompt | Arguments | Flow |
