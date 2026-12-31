@@ -1,7 +1,7 @@
 {
   "manifest_version": "0.2",
   "name": "culturecraft",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Personal museum, opera, exhibition, and reading grand ledger for Vienna with visit ratings, checklists, floor-map pins, and a spaced-repetition daily quiz",
   "author": {
     "name": "Sandra Schipal",
