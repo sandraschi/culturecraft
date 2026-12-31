@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! CultureCraft L3 native desktop entry point.
 #![forbid(unsafe_code)]
 
